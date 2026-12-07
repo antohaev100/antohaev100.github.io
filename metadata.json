@@ -1,0 +1,8 @@
+{
+  "name": "MatriCAT",
+  "description": "Procedurally generated adaptive fluid IQ assessment inspired by matRiks and SGMT, featuring Item Response Theory difficulty adjustment starting at the 50th percentile and real-time IQ estimation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
