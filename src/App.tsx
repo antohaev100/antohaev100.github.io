@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AdBanner } from './components/AdBanner';
 import { AssessmentView } from './components/AssessmentView';
 import { HistoryView } from './components/HistoryView';
 import { IntroView } from './components/IntroView';
@@ -311,9 +312,11 @@ export default function App() {
         )}
       </div>
 
+      {route !== 'assessment' && <AdBanner />}
+
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-          <span>MatriCAT · Procedural Fluid Matrix Reasoning Assessment</span>
+          <span>{__APP_NAME__} · Procedural Fluid Matrix Reasoning Assessment</span>
           <span>
             Inspired by matRiks &amp; Sandia Generated Matrix Test (SGMT) · For research &amp; self-evaluation
           </span>

@@ -28,7 +28,7 @@ export function MethodologyView({ onStartAssessment }: MethodologyViewProps) {
           Methodology &amp; Adaptive Scoring Model
         </h1>
         <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-3xl">
-          MatriCAT synthesizes novel 3×3 fluid reasoning items on demand rather than drawing from a
+          {__APP_NAME__} synthesizes novel 3×3 fluid reasoning items on demand rather than drawing from a
           fixed static bank, combining rule grammars from the <strong>matRiks</strong> framework and
           the <strong>Sandia Generated Matrix Test (SGMT)</strong> with real-time Computerized
           Adaptive Testing (CAT).
@@ -65,7 +65,7 @@ export function MethodologyView({ onStartAssessment }: MethodologyViewProps) {
           02. Systematic Distractor Taxonomy
         </h2>
         <p className="text-sm text-slate-600 leading-relaxed">
-          Rather than filling the 7 incorrect options with random figures, MatriCAT constructs
+          Rather than filling the 7 incorrect options with random figures, {__APP_NAME__} constructs
           structured cognitive lures modeled on Raven&apos;s and matRiks error categories, with
           canonical symmetry deduplication guaranteeing all 8 choices are visually distinct:
         </p>

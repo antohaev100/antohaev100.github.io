@@ -76,9 +76,58 @@ function singleFileHtmlPlugin(): Plugin {
   };
 }
 
+function loadSiteConfig(): { title: string; adsenseClient: string; adsenseSlot: string } {
+  const configPath = path.resolve(__dirname, '_config.yml');
+  const defaults = { title: 'MatriCat', adsenseClient: '', adsenseSlot: '' };
+  if (!fs.existsSync(configPath)) {
+    return defaults;
+  }
+
+  const raw = fs.readFileSync(configPath, 'utf-8');
+  const stripInlineComment = (val: string) => {
+    const trimmed = val.trim();
+    if ((trimmed.startsWith('"') && trimmed.includes('"', 1)) || (trimmed.startsWith("'") && trimmed.includes("'", 1))) {
+      const quote = trimmed[0];
+      const endIdx = trimmed.indexOf(quote, 1);
+      return trimmed.slice(1, endIdx).trim();
+    }
+    return trimmed.replace(/\s+#.*$/, '').trim();
+  };
+
+  const titleMatch = raw.match(/^title:\s*(.+)$/m);
+  const clientMatch = raw.match(/^\s*client:\s*(.+)$/m);
+  const slotMatch = raw.match(/^\s*slot:\s*(.+)$/m);
+
+  return {
+    title: titleMatch ? stripInlineComment(titleMatch[1]) || defaults.title : defaults.title,
+    adsenseClient: clientMatch ? stripInlineComment(clientMatch[1]) : defaults.adsenseClient,
+    adsenseSlot: slotMatch ? stripInlineComment(slotMatch[1]) : defaults.adsenseSlot,
+  };
+}
+
+function siteConfigHtmlPlugin(siteConfig: ReturnType<typeof loadSiteConfig>): Plugin {
+  return {
+    name: 'site-config-html',
+    transformIndexHtml(html) {
+      let result = html.replace(/%APP_NAME%/g, siteConfig.title);
+      if (siteConfig.adsenseClient) {
+        const adScript = `    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${siteConfig.adsenseClient}" crossorigin="anonymous"></script>\n`;
+        result = result.replace('</head>', `${adScript}  </head>`);
+      }
+      return result;
+    },
+  };
+}
+
 export default defineConfig(() => {
+  const siteConfig = loadSiteConfig();
   return {
     base: './',
+    define: {
+      __APP_NAME__: JSON.stringify(siteConfig.title),
+      __ADSENSE_CLIENT__: JSON.stringify(siteConfig.adsenseClient),
+      __ADSENSE_SLOT__: JSON.stringify(siteConfig.adsenseSlot),
+    },
     build: {
       cssCodeSplit: false,
       assetsInlineLimit: 100_000_000,
@@ -86,6 +135,7 @@ export default defineConfig(() => {
       chunkSizeWarningLimit: 2000,
     },
     plugins: [
+      siteConfigHtmlPlugin(siteConfig),
       react(),
       tailwindcss(),
       singleFileHtmlPlugin(),

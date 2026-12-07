@@ -1,0 +1,8 @@
+# Site configuration — edit `title` to rename the app across HTML metadata and UI.
+title: MatriCat
+description: Procedurally generated adaptive fluid IQ assessment inspired by matRiks and SGMT, featuring Item Response Theory difficulty adjustment starting at the 50th percentile and real-time IQ estimation.
+
+# Google AdSense — set your Publisher ID and Ad Slot ID to enable ads.
+google_adsense:
+  client: "" # e.g. ca-pub-XXXXXXXXXXXXXXXX
+  slot: ""   # e.g. 1234567890

@@ -31,7 +31,7 @@ export function TopBar({
           onClick={() => onNavigate(isAssessmentActive ? 'assessment' : 'intro')}
           className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
         >
-          MatriCAT
+          {__APP_NAME__}
         </button>
 
         {/* Zone 2: Clean single-line text navigation */}
