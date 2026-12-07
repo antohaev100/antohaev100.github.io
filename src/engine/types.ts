@@ -93,7 +93,8 @@ export interface MatrixItem {
 export interface TrialRecord {
   trialNumber: number;
   item: MatrixItem;
-  selectedIndex: number;
+  selectedIndex: number; // 0..N-1 in multiple choice, -1 in builder mode
+  builtCell?: MatrixCellSpec; // Populated in builder mode
   isCorrect: boolean;
   responseTimeMs: number;
   thetaBefore: number;
@@ -116,12 +117,15 @@ export interface AbilityEstimate {
 
 export type AssessmentMode = 'standard' | 'practice';
 
+export type ResponseFormat = 'choices' | 'builder';
+
 export type AssessmentLength = 12 | 18 | 24 | 'unlimited' | 'confidence';
 
 export interface SavedSession {
   id: string;
   completedAt: string;
   mode: AssessmentMode;
+  responseFormat?: ResponseFormat;
   totalItems: number;
   answeredItems: number;
   correctCount: number;

@@ -461,7 +461,53 @@ function mutateCell(
   return m;
 }
 
-// ---------- TIER GENERATORS (1 to 10) ----------
+// ---------- TIER GENERATORS (0 to 11) ----------
+
+/** Tier 0 (b ≈ -2.55): Baseline identity — constant figure per row (single attribute match) */
+function genTier0(rng: () => number): GeneratedRaw {
+  const shapes3 = pickDistinct(rng, ALL_SHAPES, 3);
+  const fills3 = shuffle(rng, DISTINCT_FILLS_3);
+  const cells: MatrixCellSpec[] = [];
+
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      cells.push({
+        primary: {
+          shape: shapes3[r],
+          fill: fills3[r],
+          size: 'md',
+          rotation: 0,
+          count: 1,
+        },
+      });
+    }
+  }
+  const target = cells[8];
+  return {
+    cells,
+    ruleFamily: 'progression',
+    ruleCount: 1,
+    ruleSummary: [
+      `Constant in Row: Every cell in Row 3 contains the same ${FILL_NAMES[fills3[2]].toLowerCase()} ${SHAPE_NAMES[shapes3[2]].toLowerCase()}`,
+    ],
+    discrimination: 1.15,
+    buildDistractors: (r) => {
+      const list: { cell: MatrixCellSpec; label: string }[] = [
+        { cell: cloneCell(cells[5]), label: 'Repetition (Above)' },
+        { cell: cloneCell(cells[2]), label: 'Repetition (Row 1)' },
+      ];
+      for (const s of pickDistinct(rng, ALL_SHAPES.filter((x) => x !== shapes3[2]), 4)) {
+        for (const f of DISTINCT_FILLS_3) {
+          const cand = cloneCell(target);
+          cand.primary!.shape = s;
+          cand.primary!.fill = f;
+          list.push({ cell: cand, label: 'Different Figure' });
+        }
+      }
+      return shuffle(r, list);
+    },
+  };
+}
 
 /** Tier 1 (b ≈ -2.0): Single simple rule — constant shape per row + count progression 1→2→3, or simple distribution-of-3 shape */
 function genTier1(rng: () => number): GeneratedRaw {
@@ -1219,19 +1265,27 @@ function genTier9(rng: () => number): GeneratedRaw {
     discrimination: 1.8,
     buildDistractors: (r) => {
       const list: { cell: MatrixCellSpec; label: string }[] = [];
-      // Same spokes, wrong frame shape or wrong dash
+      // Balanced Cartesian distractors: combine wrong frame × wrong logic so solving 1 rule doesn't eliminate all lures
+      const altSpokesList = getCompetingLogicOps(op)
+        .slice(0, 3)
+        .map((altOp) => ({
+          spokes: applyLogicOp(visA, visB, altOp),
+          label: `Wrong Principle (${LOGIC_OP_SHORT[altOp]})`,
+        }));
       for (const f of frames3) {
         for (const dashed of [false, true]) {
-          const cand = cloneCell(target);
-          cand.frame = { shape: f, dashed };
-          list.push({ cell: cand, label: 'Near Miss (Frame)' });
+          if (f !== target.frame!.shape || dashed !== target.frame!.dashed) {
+            const cand = cloneCell(target);
+            cand.frame = { shape: f, dashed };
+            list.push({ cell: cand, label: 'Near Miss (Frame)' });
+          }
+          for (const alt of altSpokesList.slice(0, 2)) {
+            const cand = cloneCell(target);
+            cand.frame = { shape: f, dashed };
+            cand.radial!.spokes = [...alt.spokes];
+            list.push({ cell: cand, label: alt.label });
+          }
         }
-      }
-      // Correct frame, wrong principle
-      for (const altOp of getCompetingLogicOps(op).slice(0, 2)) {
-        const candAlt = cloneCell(target);
-        candAlt.radial!.spokes = applyLogicOp(visA, visB, altOp);
-        list.push({ cell: candAlt, label: `Wrong Principle (${LOGIC_OP_SHORT[altOp]})` });
       }
 
       // Correct frame, 1-spoke flip
@@ -1294,27 +1348,31 @@ function genTier10(rng: () => number): GeneratedRaw {
       discrimination: 1.85,
       buildDistractors: (r) => {
         const list: { cell: MatrixCellSpec; label: string }[] = [];
-        // 1-feature near misses across all 4 rules
+        // Balanced Cartesian distractors across frame × orbit × logic × fill
+        const altLogics = getCompetingLogicOps(op).slice(0, 2);
+        const orbitOffsets = [0, 1, -1, 2];
+        for (const f of frames3) {
+          for (const d of orbitOffsets) {
+            const pos = ((target.satellite!.position + d) % 8 + 8) % 8;
+            if (f !== target.frame!.shape || d !== 0) {
+              const c = cloneCell(target);
+              c.frame!.shape = f;
+              c.satellite!.position = pos;
+              list.push({ cell: c, label: d === 0 ? 'Near Miss (Frame)' : 'Near Miss (Orbit + Frame)' });
+            }
+          }
+        }
         const wrongFill = cloneCell(target);
         wrongFill.satellite!.filled = !wrongFill.satellite!.filled;
         list.push({ cell: wrongFill, label: 'Near Miss (Marker Fill)' });
 
-        for (const d of [1, -1, 2]) {
-          const c = cloneCell(target);
-          c.satellite!.position = ((target.satellite!.position + d) % 8 + 8) % 8;
-          list.push({ cell: c, label: 'Near Miss (Orbit)' });
-        }
-        for (const f of frames3) {
-          if (f !== target.frame!.shape) {
-            const c = cloneCell(target);
-            c.frame!.shape = f;
-            list.push({ cell: c, label: 'Near Miss (Frame)' });
+        for (const altOp of altLogics) {
+          for (const f of frames3.slice(0, 2)) {
+            const wrongLogic = cloneCell(target);
+            wrongLogic.frame!.shape = f;
+            wrongLogic.pipGrid!.cells = applyLogicOp(visA, visB, altOp);
+            list.push({ cell: wrongLogic, label: `Wrong Principle (${LOGIC_OP_SHORT[altOp]})` });
           }
-        }
-        for (const altOp of getCompetingLogicOps(op).slice(0, 2)) {
-          const wrongLogic = cloneCell(target);
-          wrongLogic.pipGrid!.cells = applyLogicOp(visA, visB, altOp);
-          list.push({ cell: wrongLogic, label: `Wrong Principle (${LOGIC_OP_SHORT[altOp]})` });
         }
 
         for (let i = 0; i < 9; i++) {
@@ -1407,7 +1465,161 @@ function genTier10(rng: () => number): GeneratedRaw {
   };
 }
 
+/**
+ * Tier 11 (b ≈ +2.85): Coupled Apex — Interactive cross-layer rules that resist independent elimination:
+ *  - Variant A: Frame stroke parity couples to 3x3 lattice operator (Solid -> XOR, Dashed -> XNOR)
+ *               + Modular satellite addition ((Col 1 + Col 2) mod 8 = Col 3) + Frame Dist-3.
+ *  - Variant B: Modular count arithmetic (((Col 1 + Col 2 - 1) mod 4) + 1)
+ *               + Coupled rotation (rotation = (rowStart + count * 45°) mod 360)
+ *               + Main-diagonal shading constancy.
+ */
+function genTier11(rng: () => number): GeneratedRaw {
+  const cells: MatrixCellSpec[] = [];
+
+  if (rng() < 0.5) {
+    const pipStyle = pick(rng, ['dot', 'square'] as const);
+    const frames3 = shuffle(rng, FRAME_SHAPES);
+    const shiftFrame: 1 | 2 = rng() < 0.5 ? 1 : 2;
+    const solidIsEven = rng() < 0.5;
+
+    for (let r = 0; r < 3; r++) {
+      const isDashedRow = solidIsEven ? r % 2 === 1 : r % 2 === 0;
+      const rowOp: LogicOp = isDashedRow ? 'xnor' : 'xor';
+      const [m0, m1, m2] = generateLogicTriplet(rng, 9, rowOp, '0_1_to_2', 3, 5);
+      const masks = [m0, m1, m2];
+
+      const p0 = Math.floor(rng() * 8);
+      const p1 = 1 + Math.floor(rng() * 7);
+      const p2 = (p0 + p1) % 8;
+      const positions = [p0, p1, p2];
+
+      for (let c = 0; c < 3; c++) {
+        cells.push({
+          pipGrid: { cells: masks[c], pipStyle },
+          frame: {
+            shape: frames3[dist3Index(r, c, shiftFrame)],
+            dashed: isDashedRow,
+          },
+          satellite: {
+            position: positions[c],
+            shape: 'diamond',
+            filled: !isDashedRow,
+          },
+        });
+      }
+    }
+
+    const target = cells[8];
+    const r3a = cells[6].pipGrid!.cells;
+    const r3b = cells[7].pipGrid!.cells;
+    const targetOp: LogicOp = target.frame!.dashed ? 'xnor' : 'xor';
+    const altOp: LogicOp = targetOp === 'xor' ? 'xnor' : 'xor';
+
+    return {
+      cells,
+      ruleFamily: 'composition',
+      ruleCount: 4,
+      ruleSummary: [
+        'Coupled Rule: Outer frame stroke governs the 3×3 lattice operator — Solid rows use XOR, Dashed rows use XNOR',
+        'Modular Orbit: Satellite position in Column 3 equals (Column 1 + Column 2) mod 8 around the 8-point compass',
+        `Outer Frame: Distribution of 3 (${frames3.join(', ')}) across rows and columns`,
+        'Stroke & Marker Fill: Rows alternate Solid/Filled vs. Dashed/Outline',
+      ],
+      discrimination: 1.95,
+      buildDistractors: (r) => {
+        const list: { cell: MatrixCellSpec; label: string }[] = [];
+        const logicVariants: { cells: boolean[]; label: string }[] = [
+          { cells: [...target.pipGrid!.cells], label: 'Near Miss (Orbit/Frame)' },
+          { cells: applyLogicOp(r3a, r3b, altOp), label: `Wrong Coupled Op (${LOGIC_OP_SHORT[altOp]})` },
+          { cells: applyLogicOp(r3a, r3b, 'or'), label: 'Wrong Principle (OR)' },
+          { cells: applyLogicOp(r3a, r3b, 'and'), label: 'Wrong Principle (AND)' },
+        ];
+        const posOffsets = [0, 1, -1, 2];
+
+        // Balanced Cartesian grid: 4 logic variants × 4 positions across frames
+        for (let lvIdx = 0; lvIdx < logicVariants.length; lvIdx++) {
+          const lv = logicVariants[lvIdx];
+          for (const d of posOffsets) {
+            for (const f of frames3.slice(0, 2)) {
+              const pos = ((target.satellite!.position + d) % 8 + 8) % 8;
+              if (lvIdx === 0 && d === 0 && f === target.frame!.shape) continue;
+              const cand = cloneCell(target);
+              cand.pipGrid!.cells = [...lv.cells];
+              cand.satellite!.position = pos;
+              cand.frame!.shape = f;
+              list.push({ cell: cand, label: lv.label });
+            }
+          }
+        }
+        return shuffle(r, list);
+      },
+    };
+  }
+
+  // Variant B: Modular Count + Coupled Rotation + Main-Diagonal Shading
+  const shape = pick(rng, ['chevron', 'triangle'] as const);
+  const fills3 = shuffle(rng, DISTINCT_FILLS_3);
+  const baseAngles = [0, 90, 180];
+
+  for (let r = 0; r < 3; r++) {
+    const c0 = 1 + Math.floor(rng() * 4);
+    const c1 = 1 + Math.floor(rng() * 4);
+    const c2 = ((c0 + c1 - 1) % 4) + 1;
+    const counts = [c0, c1, c2];
+
+    for (let c = 0; c < 3; c++) {
+      const cnt = counts[c];
+      const diagIdx = ((c - r) % 3 + 3) % 3; // Constant along main diagonals!
+      cells.push({
+        primary: {
+          shape,
+          fill: fills3[diagIdx],
+          size: 'md',
+          rotation: ((baseAngles[r] + cnt * 45) % 360 + 360) % 360,
+          count: cnt,
+        },
+      });
+    }
+  }
+
+  const target = cells[8];
+  return {
+    cells,
+    ruleFamily: 'composition',
+    ruleCount: 3,
+    ruleSummary: [
+      'Modular Count: Column 3 count equals ((Column 1 + Column 2 − 1) mod 4) + 1 (wrapping 1–4)',
+      `Coupled Rotation: Each ${SHAPE_NAMES[shape].toLowerCase()} rotates by its own count × 45° from the row baseline`,
+      `Main-Diagonal Shading: Shading (${fills3.map((f) => FILL_NAMES[f]).join(', ')}) stays constant along every top-left to bottom-right diagonal`,
+    ],
+    discrimination: 1.95,
+    buildDistractors: (r) => {
+      const list: { cell: MatrixCellSpec; label: string }[] = [];
+      const countChoices = [1, 2, 3, 4];
+      const angleOffsets = [0, 45, -45, 90];
+      for (const cnt of countChoices) {
+        for (const da of angleOffsets) {
+          for (const fill of fills3) {
+            const rot = ((target.primary!.rotation + da) % 360 + 360) % 360;
+            if (cnt === target.primary!.count && da === 0 && fill === target.primary!.fill) continue;
+            const cand = cloneCell(target);
+            cand.primary!.count = cnt;
+            cand.primary!.rotation = rot;
+            cand.primary!.fill = fill;
+            list.push({
+              cell: cand,
+              label: cnt !== target.primary!.count ? 'Wrong Modular Count' : 'Near Miss (Coupled Angle/Fill)',
+            });
+          }
+        }
+      }
+      return shuffle(r, list);
+    },
+  };
+}
+
 const TIER_GENERATORS: Record<number, (rng: () => number) => GeneratedRaw> = {
+  0: genTier0,
   1: genTier1,
   2: genTier2,
   3: genTier3,
@@ -1418,6 +1630,7 @@ const TIER_GENERATORS: Record<number, (rng: () => number) => GeneratedRaw> = {
   8: genTier8,
   9: genTier9,
   10: genTier10,
+  11: genTier11,
 };
 
 /**
@@ -1482,7 +1695,7 @@ export function generateMatrixItem(
   const baseB = tierToBaseDifficulty(tier);
   const jitter = (rng() - 0.5) * 0.16;
   const calibratedB = Number(
-    Math.max(-2.3, Math.min(2.55, (baseB * 0.7 + targetDifficulty * 0.3) + jitter)).toFixed(2)
+    Math.max(-2.8, Math.min(3.1, (baseB * 0.7 + targetDifficulty * 0.3) + jitter)).toFixed(2)
   );
 
   return {

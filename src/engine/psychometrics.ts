@@ -155,7 +155,7 @@ export function estimateAbilityEAP(
   }
 
   const se = Math.sqrt(Math.max(0.02, sumVarW / sumW));
-  const clampedTheta = Math.max(-3.2, Math.min(3.6, meanTheta));
+  const clampedTheta = Math.max(-3.2, Math.min(4.0, meanTheta));
   const iq = thetaToIq(clampedTheta);
   const ciHalfWidth = Math.round(1.96 * se * 15);
   const iqLow = Math.max(55, iq - ciHalfWidth);
@@ -193,7 +193,7 @@ export function selectNextTargetDifficulty(
   startingTheta = 0
 ): number {
   if (trials.length === 0) {
-    return Number(Math.max(-2.1, Math.min(2.45, startingTheta)).toFixed(2));
+    return Number(Math.max(-2.6, Math.min(3.0, startingTheta)).toFixed(2));
   }
 
   const last = trials[trials.length - 1];
@@ -232,13 +232,14 @@ export function selectNextTargetDifficulty(
     }
   }
 
-  return Number(Math.max(-2.1, Math.min(2.45, target)).toFixed(2));
+  return Number(Math.max(-2.6, Math.min(3.0, target)).toFixed(2));
 }
 
 /**
- * Maps a continuous IRT difficulty b in [-2.2, +2.5] to one of 10 procedural complexity tiers.
+ * Maps a continuous IRT difficulty b in [-2.6, +3.0] to one of 12 procedural complexity tiers (0..11).
  */
 export function difficultyToTier(b: number): number {
+  if (b <= -2.25) return 0;
   if (b <= -1.75) return 1;
   if (b <= -1.15) return 2;
   if (b <= -0.6) return 3;
@@ -248,11 +249,13 @@ export function difficultyToTier(b: number): number {
   if (b <= 1.1) return 7;
   if (b <= 1.55) return 8;
   if (b <= 2.0) return 9;
-  return 10;
+  if (b <= 2.55) return 10;
+  return 11;
 }
 
 export function tierToBaseDifficulty(tier: number): number {
   const table: Record<number, number> = {
+    0: -2.55,
     1: -2.0,
     2: -1.45,
     3: -0.85,
@@ -263,8 +266,9 @@ export function tierToBaseDifficulty(tier: number): number {
     8: 1.35,
     9: 1.85,
     10: 2.35,
+    11: 2.85,
   };
-  return table[Math.max(1, Math.min(10, tier))] ?? 0.0;
+  return table[Math.max(0, Math.min(11, tier))] ?? 0.0;
 }
 
 export interface RuleProfileStat {

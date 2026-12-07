@@ -3,8 +3,8 @@ import test from 'node:test';
 import { applyLogicOp, generateMatrixItem, serializeCell } from './matrixGenerator';
 import { tierToBaseDifficulty } from './psychometrics';
 
-test('procedural matrix generator produces valid, unique options across all 10 tiers', () => {
-  for (let tier = 1; tier <= 10; tier++) {
+test('procedural matrix generator produces valid, unique options across all 12 tiers (0..11)', () => {
+  for (let tier = 0; tier <= 11; tier++) {
     const baseB = tierToBaseDifficulty(tier);
     const expectedOptions = tier >= 9 ? 16 : tier >= 6 ? 12 : 8;
     for (let sample = 0; sample < 15; sample++) {
@@ -93,4 +93,21 @@ test('logic tiers generate mixed axes, operand orders, and expanded operators', 
   );
   assert.ok(joined.includes('XNOR'), 'Expected XNOR operator');
   assert.ok(joined.includes('A\\B') || joined.includes('B\\A'), 'Expected set-difference operators');
+});
+
+test('Tier 11 generates coupled, modular, and diagonal items with 16 unique options', () => {
+  const summaries: string[] = [];
+  const baseB = tierToBaseDifficulty(11);
+  for (let sample = 0; sample < 30; sample++) {
+    const item = generateMatrixItem(baseB, 777000 + sample * 997);
+    assert.equal(item.tier, 11);
+    assert.equal(item.options.length, 16);
+    assert.equal(new Set(item.options.map(serializeCell)).size, 16);
+    assert.equal(serializeCell(item.options[item.correctIndex]), serializeCell(item.cells[8]));
+    summaries.push(item.ruleSummary.join(' | '));
+  }
+  const joined = summaries.join('\n');
+  assert.ok(joined.includes('Coupled Rule'), 'Expected coupled conditional logic variant in Tier 11');
+  assert.ok(joined.includes('Modular Count'), 'Expected modular count + coupled rotation variant in Tier 11');
+  assert.ok(joined.includes('Main-Diagonal Shading'), 'Expected diagonal shading rule in Tier 11');
 });
