@@ -4,9 +4,10 @@ import { AssessmentView } from './components/AssessmentView';
 import { HistoryView } from './components/HistoryView';
 import { IntroView } from './components/IntroView';
 import { MethodologyView } from './components/MethodologyView';
+import { PrivacyView } from './components/PrivacyView';
 import { ResultsView } from './components/ResultsView';
 import { TopBar, type AppRoute } from './components/TopBar';
-import { generateMatrixItem } from './engine/matrixGenerator';
+import { generateMatrixItem, serializeCell } from './engine/matrixGenerator';
 import {
   computeMedian,
   createInitialEstimate,
@@ -18,7 +19,9 @@ import type {
   AbilityEstimate,
   AssessmentLength,
   AssessmentMode,
+  MatrixCellSpec,
   MatrixItem,
+  ResponseFormat,
   SavedSession,
   TrialRecord,
 } from './engine/types';
@@ -73,6 +76,8 @@ export default function App() {
   const [route, setRoute] = useState<AppRoute>('intro');
   const [selectedLength, setSelectedLength] = useState<AssessmentLength>(18);
   const [selectedMode, setSelectedMode] = useState<AssessmentMode>('standard');
+  const [responseFormat, setResponseFormat] = useState<ResponseFormat>('choices');
+  const [hideTelemetry, setHideTelemetry] = useState<boolean>(false);
   const [startingIq, setStartingIq] = useState<number>(100);
   const [targetSeIq, setTargetSeIq] = useState<number>(4);
 
@@ -80,6 +85,8 @@ export default function App() {
   const [isActive, setIsActive] = useState<boolean>(false);
   const [sessionLength, setSessionLength] = useState<AssessmentLength>(18);
   const [sessionMode, setSessionMode] = useState<AssessmentMode>('standard');
+  const [sessionFormat, setSessionFormat] = useState<ResponseFormat>('choices');
+  const [sessionHideTelemetry, setSessionHideTelemetry] = useState<boolean>(false);
   const [sessionStartingTheta, setSessionStartingTheta] = useState<number>(0);
   const [sessionTargetSeIq, setSessionTargetSeIq] = useState<number>(4);
   const [currentItem, setCurrentItem] = useState<MatrixItem | null>(null);
@@ -92,9 +99,15 @@ export default function App() {
   const [history, setHistory] = useState<SavedSession[]>(() => loadSavedSessions());
 
   const startSession = useCallback(
-    (lengthOverride?: AssessmentLength, modeOverride?: AssessmentMode, iqOverride?: number) => {
+    (
+      lengthOverride?: AssessmentLength,
+      modeOverride?: AssessmentMode,
+      iqOverride?: number,
+      formatOverride?: ResponseFormat
+    ) => {
       const len = lengthOverride ?? selectedLength;
       const mode = modeOverride ?? selectedMode;
+      const fmt = formatOverride ?? responseFormat;
       const startIq = Math.max(55, Math.min(160, Math.round(iqOverride ?? startingIq)));
       const startTheta = iqToTheta(startIq);
       const initialEst = createInitialEstimate(startIq);
@@ -103,6 +116,8 @@ export default function App() {
 
       setSessionLength(len);
       setSessionMode(mode);
+      setSessionFormat(fmt);
+      setSessionHideTelemetry(mode === 'standard' ? hideTelemetry : false);
       setSessionStartingTheta(startTheta);
       setSessionTargetSeIq(targetSeIq);
       setEstimate(initialEst);
@@ -113,14 +128,15 @@ export default function App() {
       setIsActive(true);
       setRoute('assessment');
     },
-    [selectedLength, selectedMode, startingIq, targetSeIq]
+    [selectedLength, selectedMode, responseFormat, hideTelemetry, startingIq, targetSeIq]
   );
 
-  // Support ?autostart=1 (& optional ?mode=practice&length=12|unlimited|confidence&iq=130)
+  // Support ?autostart=1 (& optional ?mode=practice&length=12|unlimited|confidence&iq=130&format=builder)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
       const modeParam = params.get('mode') === 'practice' ? 'practice' : 'standard';
+      const fmtParam: ResponseFormat = params.get('format') === 'builder' ? 'builder' : 'choices';
       const rawLen = params.get('length');
       const lenRaw = Number(rawLen);
       const lenParam: AssessmentLength =
@@ -133,9 +149,10 @@ export default function App() {
       const iqParam =
         Number.isFinite(iqRaw) && iqRaw >= 55 && iqRaw <= 160 ? Math.round(iqRaw) : 100;
       setSelectedMode(modeParam);
+      setResponseFormat(fmtParam);
       setSelectedLength(lenParam);
       setStartingIq(iqParam);
-      startSession(lenParam, modeParam, iqParam);
+      startSession(lenParam, modeParam, iqParam, fmtParam);
     }
     // Run once on initial mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,7 +163,8 @@ export default function App() {
       finalTrials: TrialRecord[],
       finalEst: AbilityEstimate,
       mode: AssessmentMode,
-      lengthMode: AssessmentLength
+      lengthMode: AssessmentLength,
+      fmt: ResponseFormat = sessionFormat
     ) => {
       setIsActive(false);
       setPendingReviewTrial(null);
@@ -159,6 +177,7 @@ export default function App() {
           id: `sess-${Date.now().toString(36)}`,
           completedAt: new Date().toISOString(),
           mode,
+          responseFormat: fmt,
           totalItems: totalItemsCount,
           answeredItems: finalTrials.length,
           correctCount: finalTrials.filter((t) => t.isCorrect).length,
@@ -181,25 +200,25 @@ export default function App() {
         });
       }
     },
-    []
+    [sessionFormat]
   );
 
-  const handleSubmitAnswer = useCallback(
-    (selectedIndex: number, elapsedMs: number) => {
+  const recordSubmittedTrial = useCallback(
+    (selectedIndex: number, elapsedMs: number, isCorrect: boolean, builtCell?: MatrixCellSpec) => {
       if (!currentItem || pendingReviewTrial) return;
 
-      const isCorrect = selectedIndex === currentItem.correctIndex;
+      const guessingForItem = builtCell ? 0.01 : currentItem.guessing;
       const observations = [
         ...trials.map((t) => ({
           a: t.item.discrimination,
           b: t.item.difficulty,
-          c: t.item.guessing,
+          c: t.builtCell ? 0.01 : t.item.guessing,
           isCorrect: t.isCorrect,
         })),
         {
           a: currentItem.discrimination,
           b: currentItem.difficulty,
-          c: currentItem.guessing,
+          c: guessingForItem,
           isCorrect,
         },
       ];
@@ -209,6 +228,7 @@ export default function App() {
         trialNumber: trials.length + 1,
         item: currentItem,
         selectedIndex,
+        builtCell,
         isCorrect,
         responseTimeMs: elapsedMs,
         thetaBefore: estimate.theta,
@@ -225,14 +245,12 @@ export default function App() {
       setLastIqDelta(nextEstimate.iq - estimate.iq);
 
       if (sessionMode === 'practice') {
-        // Pause on current item to display the generative rules
         setPendingReviewTrial(trialRecord);
         return;
       }
 
-      // Standard adaptive mode: immediately complete or generate next calibrated item
       if (shouldCompleteSession(nextTrials.length, nextEstimate, sessionLength, sessionTargetSeIq)) {
-        finalizeSession(nextTrials, nextEstimate, sessionMode, sessionLength);
+        finalizeSession(nextTrials, nextEstimate, sessionMode, sessionLength, sessionFormat);
         return;
       }
 
@@ -254,11 +272,30 @@ export default function App() {
       trials,
       estimate,
       sessionMode,
+      sessionFormat,
       sessionLength,
       sessionStartingTheta,
       sessionTargetSeIq,
       finalizeSession,
     ]
+  );
+
+  const handleSubmitAnswer = useCallback(
+    (selectedIndex: number, elapsedMs: number) => {
+      if (!currentItem) return;
+      const isCorrect = selectedIndex === currentItem.correctIndex;
+      recordSubmittedTrial(selectedIndex, elapsedMs, isCorrect);
+    },
+    [currentItem, recordSubmittedTrial]
+  );
+
+  const handleSubmitBuiltAnswer = useCallback(
+    (builtCell: MatrixCellSpec, elapsedMs: number) => {
+      if (!currentItem) return;
+      const isCorrect = serializeCell(builtCell) === serializeCell(currentItem.cells[8]);
+      recordSubmittedTrial(-1, elapsedMs, isCorrect, builtCell);
+    },
+    [currentItem, recordSubmittedTrial]
   );
 
   const handleAdvanceFromPractice = useCallback(() => {
@@ -323,6 +360,19 @@ export default function App() {
     persistSessions([]);
   }, []);
 
+  const handleImportSessions = useCallback((imported: SavedSession[]) => {
+    setHistory((prev) => {
+      const byId = new Map<string, SavedSession>();
+      for (const s of prev) byId.set(s.id, s);
+      for (const s of imported) byId.set(s.id, s);
+      const merged = Array.from(byId.values()).sort(
+        (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
+      );
+      persistSessions(merged);
+      return merged;
+    });
+  }, []);
+
   const hasResults = !isActive && trials.length > 0;
 
   return (
@@ -340,10 +390,14 @@ export default function App() {
           <IntroView
             selectedLength={selectedLength}
             selectedMode={selectedMode}
+            responseFormat={responseFormat}
+            hideTelemetry={hideTelemetry}
             startingIq={startingIq}
             targetSeIq={targetSeIq}
             onChangeLength={setSelectedLength}
             onChangeMode={setSelectedMode}
+            onChangeResponseFormat={setResponseFormat}
+            onChangeHideTelemetry={setHideTelemetry}
             onChangeStartingIq={setStartingIq}
             onChangeTargetSeIq={setTargetSeIq}
             onStart={() => startSession()}
@@ -354,6 +408,8 @@ export default function App() {
         {route === 'assessment' && currentItem && (
           <AssessmentView
             mode={sessionMode}
+            responseFormat={sessionFormat}
+            hideTelemetry={sessionHideTelemetry}
             lengthMode={sessionLength}
             totalItems={typeof sessionLength === 'number' ? sessionLength : null}
             targetSeIq={sessionTargetSeIq}
@@ -364,6 +420,7 @@ export default function App() {
             lastIqDelta={lastIqDelta}
             pendingReviewTrial={pendingReviewTrial}
             onSubmitAnswer={handleSubmitAnswer}
+            onSubmitBuiltAnswer={handleSubmitBuiltAnswer}
             onAdvanceFromPractice={handleAdvanceFromPractice}
             onFinishEarly={handleFinishEarly}
             onExit={handleExitAssessment}
@@ -390,8 +447,13 @@ export default function App() {
             sessions={history}
             onDeleteSession={handleDeleteSession}
             onClearAll={handleClearHistory}
+            onImportSessions={handleImportSessions}
             onStartAssessment={() => startSession()}
           />
+        )}
+
+        {route === 'privacy' && (
+          <PrivacyView onBack={() => setRoute(isActive ? 'assessment' : 'intro')} />
         )}
       </div>
 
@@ -400,9 +462,18 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
           <span>{__APP_NAME__} · Procedural Fluid Matrix Reasoning Assessment</span>
-          <span>
-            Inspired by matRiks &amp; Sandia Generated Matrix Test (SGMT) · For research &amp; self-evaluation
-          </span>
+          <div className="flex flex-wrap items-center gap-4">
+            <span>
+              Inspired by matRiks &amp; Sandia Generated Matrix Test (SGMT) · For research &amp; self-evaluation
+            </span>
+            <button
+              type="button"
+              onClick={() => setRoute('privacy')}
+              className="text-slate-600 hover:text-slate-900 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+            >
+              Privacy Policy
+            </button>
+          </div>
         </div>
       </footer>
     </div>

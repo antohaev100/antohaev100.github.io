@@ -290,16 +290,25 @@ export function ResultsView({
               <div className="grid grid-cols-2 gap-4 max-w-sm">
                 <div className="border border-slate-200 rounded-lg p-3">
                   <span className="block text-xs font-medium text-slate-500 mb-2">
-                    {`Your Choice (#${reviewedTrial.selectedIndex + 1})`}
+                    {reviewedTrial.builtCell
+                      ? 'Your Construction'
+                      : `Your Choice (#${reviewedTrial.selectedIndex + 1})`}
                   </span>
                   <div className="w-20 h-20 mx-auto">
                     <MatrixCellSvg
-                      cell={reviewedTrial.item.options[reviewedTrial.selectedIndex]}
-                      label="Your selected answer"
+                      cell={
+                        reviewedTrial.builtCell ??
+                        reviewedTrial.item.options[reviewedTrial.selectedIndex]
+                      }
+                      label="Your submitted answer"
                     />
                   </div>
                   <p className="mt-2 text-center text-[11px] font-mono text-slate-500">
-                    {reviewedTrial.item.distractorTypes[reviewedTrial.selectedIndex]}
+                    {reviewedTrial.builtCell
+                      ? reviewedTrial.isCorrect
+                        ? 'Exact Match'
+                        : 'Constructed Mismatch'
+                      : reviewedTrial.item.distractorTypes[reviewedTrial.selectedIndex]}
                   </p>
                 </div>
 

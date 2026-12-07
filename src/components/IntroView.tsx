@@ -2,16 +2,25 @@ import { useState } from 'react';
 import { ArrowRight, RefreshCw } from 'lucide-react';
 import { generateMatrixItem } from '../engine/matrixGenerator';
 import { iqToTheta, thetaToPercentile } from '../engine/psychometrics';
-import type { AssessmentLength, AssessmentMode, MatrixItem } from '../engine/types';
+import type {
+  AssessmentLength,
+  AssessmentMode,
+  MatrixItem,
+  ResponseFormat,
+} from '../engine/types';
 import { MatrixCellSvg } from './MatrixCellSvg';
 
 interface IntroViewProps {
   selectedLength: AssessmentLength;
   selectedMode: AssessmentMode;
+  responseFormat: ResponseFormat;
+  hideTelemetry: boolean;
   startingIq: number;
   targetSeIq: number;
   onChangeLength: (len: AssessmentLength) => void;
   onChangeMode: (mode: AssessmentMode) => void;
+  onChangeResponseFormat: (fmt: ResponseFormat) => void;
+  onChangeHideTelemetry: (hide: boolean) => void;
   onChangeStartingIq: (iq: number) => void;
   onChangeTargetSeIq: (seIq: number) => void;
   onStart: () => void;
@@ -47,13 +56,30 @@ const MODE_OPTIONS: { value: AssessmentMode; label: string; detail: string }[] =
   },
 ];
 
+const RESPONSE_FORMAT_OPTIONS: { value: ResponseFormat; label: string; detail: string }[] = [
+  {
+    value: 'choices',
+    label: 'Answer Alternatives',
+    detail: '8–16 multiple-choice options with manual strikeout',
+  },
+  {
+    value: 'builder',
+    label: 'Builder Mode',
+    detail: 'Construct the missing cell directly with an interactive toolbox',
+  },
+];
+
 export function IntroView({
   selectedLength,
   selectedMode,
+  responseFormat,
+  hideTelemetry,
   startingIq,
   targetSeIq,
   onChangeLength,
   onChangeMode,
+  onChangeResponseFormat,
+  onChangeHideTelemetry,
   onChangeStartingIq,
   onChangeTargetSeIq,
   onStart,
@@ -199,6 +225,50 @@ export function IntroView({
                       type="button"
                       aria-pressed={active}
                       onClick={() => onChangeMode(opt.value)}
+                      className={`px-3.5 py-2.5 rounded-md text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        active
+                          ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
+                          : 'text-slate-600 hover:text-slate-900 border border-transparent'
+                      }`}
+                    >
+                      <span className="block text-sm font-semibold whitespace-nowrap">{opt.label}</span>
+                      <span className="block text-xs text-slate-500 mt-0.5 leading-snug">
+                        {opt.detail}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedMode === 'standard' && (
+                <label className="mt-2.5 inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={hideTelemetry}
+                    onChange={(e) => onChangeHideTelemetry(e.target.checked)}
+                    className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                  />
+                  <span>Hide live IQ, Tier, and rule count during test (Blind Telemetry)</span>
+                </label>
+              )}
+            </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-700 mb-2">
+                Response Format
+              </span>
+              <div
+                role="group"
+                aria-label="Response Format"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg border border-slate-200/80"
+              >
+                {RESPONSE_FORMAT_OPTIONS.map((opt) => {
+                  const active = responseFormat === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onChangeResponseFormat(opt.value)}
                       className={`px-3.5 py-2.5 rounded-md text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                         active
                           ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
