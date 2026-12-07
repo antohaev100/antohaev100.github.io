@@ -32,8 +32,8 @@ export function AdaptiveTrajectoryChart({
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const minIq = 65;
-  const maxIq = 145;
+  const minIq = 55;
+  const maxIq = 160;
   const maxX = Math.max(totalPlannedItems ?? points.length + 2, points.length + 1, 6);
 
   const xForStep = (step: number) => padLeft + (step / maxX) * plotW;

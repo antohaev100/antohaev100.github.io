@@ -116,6 +116,18 @@ function siteConfigHtmlPlugin(siteConfig: ReturnType<typeof loadSiteConfig>): Pl
       }
       return result;
     },
+    closeBundle(error?: Error): void {
+      if (error || !siteConfig.adsenseClient) {
+        return;
+      }
+      const distDir = path.resolve(__dirname, 'dist');
+      if (!fs.existsSync(distDir)) {
+        return;
+      }
+      const pubId = siteConfig.adsenseClient.replace(/^ca-/i, '');
+      const adsTxt = `google.com, ${pubId}, DIRECT, f08c47fec0942fa0\n`;
+      fs.writeFileSync(path.resolve(distDir, 'ads.txt'), adsTxt, 'utf-8');
+    },
   };
 }
 

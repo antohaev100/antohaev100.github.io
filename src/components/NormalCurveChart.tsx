@@ -28,7 +28,7 @@ export function NormalCurveChart({
   const plotH = height - padTop - padBottom;
 
   const minIq = 55;
-  const maxIq = 145;
+  const maxIq = 160;
   const clampIq = (val: number) => Math.max(minIq, Math.min(maxIq, val));
   const xForIq = (val: number) =>
     padLeft + ((clampIq(val) - minIq) / (maxIq - minIq)) * plotW;
@@ -59,7 +59,7 @@ export function NormalCurveChart({
   const ciLeftX = xForIq(iqLow);
   const ciRightX = xForIq(iqHigh);
 
-  const ticks = [70, 85, 100, 115, 130];
+  const ticks = [55, 70, 85, 100, 115, 130, 145, 160];
 
   return (
     <div className="w-full">

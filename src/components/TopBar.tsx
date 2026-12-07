@@ -1,4 +1,4 @@
-export type AppRoute = 'intro' | 'assessment' | 'results' | 'methodology' | 'history';
+export type AppRoute = 'intro' | 'assessment' | 'results' | 'methodology' | 'history' | 'privacy';
 
 interface TopBarProps {
   activeRoute: AppRoute;
