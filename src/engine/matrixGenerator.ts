@@ -2,7 +2,9 @@ import { difficultyToTier, tierToBaseDifficulty } from './psychometrics';
 import type {
   FillStyle,
   InnerShape,
+  LogicAxis,
   LogicOp,
+  LogicOrder,
   MatrixCellSpec,
   MatrixItem,
   OuterFrameLayer,
@@ -162,12 +164,23 @@ function dist3Index(r: number, c: number, shift: 1 | 2): number {
   return (c + r * shift) % 3;
 }
 
-function applyLogicOp(a: boolean[], b: boolean[], op: LogicOp): boolean[] {
+export function applyLogicOp(a: boolean[], b: boolean[], op: LogicOp): boolean[] {
   return a.map((va, idx) => {
     const vb = b[idx];
-    if (op === 'xor') return va !== vb;
-    if (op === 'or') return va || vb;
-    return va && vb;
+    switch (op) {
+      case 'xor':
+        return va !== vb;
+      case 'xnor':
+        return va === vb;
+      case 'or':
+        return va || vb;
+      case 'and':
+        return va && vb;
+      case 'diff':
+        return va && !vb;
+      case 'rdiff':
+        return !va && vb;
+    }
   });
 }
 
@@ -176,62 +189,172 @@ function countTrue(arr: boolean[]): number {
 }
 
 /**
- * Generates a single non-trivial boolean logic row (3 boolean arrays of length N)
- * where row[2] = op(row[0], row[1]) and all 3 cells are distinct & informative.
+ * Generates a single non-trivial boolean logic triplet (3 boolean arrays of length N)
+ * arranged according to `order`, with all 3 cells distinct & informative.
  */
-function generateLogicRow(
+function generateLogicTriplet(
   rng: () => number,
   length: number,
   op: LogicOp,
+  order: LogicOrder,
   minActive: number,
   maxActive: number
 ): [boolean[], boolean[], boolean[]] {
-  for (let attempt = 0; attempt < 80; attempt++) {
-    const makeMask = (k: number) => {
-      const idxs = pickDistinct(
-        rng,
-        Array.from({ length }, (_, i) => i),
-        k
-      );
-      const arr = new Array<boolean>(length).fill(false);
-      for (const idx of idxs) arr[idx] = true;
-      return arr;
-    };
+  const makeMask = (k: number) => {
+    const clampedK = Math.max(1, Math.min(length - 1, k));
+    const idxs = pickDistinct(
+      rng,
+      Array.from({ length }, (_, i) => i),
+      clampedK
+    );
+    const arr = new Array<boolean>(length).fill(false);
+    for (const idx of idxs) arr[idx] = true;
+    return arr;
+  };
 
-    const k1 =
-      op === 'and'
-        ? Math.min(length - 1, minActive + 2 + Math.floor(rng() * 2))
-        : minActive + Math.floor(rng() * Math.max(1, maxActive - minActive + 1));
-    const k2 =
-      op === 'and'
-        ? Math.min(length - 1, minActive + 2 + Math.floor(rng() * 2))
-        : minActive + Math.floor(rng() * Math.max(1, maxActive - minActive + 1));
+  for (let attempt = 0; attempt < 90; attempt++) {
+    let k1: number;
+    let k2: number;
 
-    const c1 = makeMask(k1);
-    const c2 = makeMask(k2);
-    const c3 = applyLogicOp(c1, c2, op);
+    if (op === 'and') {
+      k1 = Math.min(length - 1, minActive + 2 + Math.floor(rng() * 2));
+      k2 = Math.min(length - 1, minActive + 2 + Math.floor(rng() * 2));
+    } else if (op === 'diff') {
+      k1 = Math.min(length - 1, minActive + 2 + Math.floor(rng() * 2));
+      k2 = minActive + Math.floor(rng() * Math.max(1, maxActive - minActive));
+    } else if (op === 'rdiff') {
+      k1 = minActive + Math.floor(rng() * Math.max(1, maxActive - minActive));
+      k2 = Math.min(length - 1, minActive + 2 + Math.floor(rng() * 2));
+    } else {
+      k1 = minActive + Math.floor(rng() * Math.max(1, maxActive - minActive + 1));
+      k2 = minActive + Math.floor(rng() * Math.max(1, maxActive - minActive + 1));
+    }
 
-    const n3 = countTrue(c3);
-    const s1 = c1.map((v) => (v ? 1 : 0)).join('');
-    const s2 = c2.map((v) => (v ? 1 : 0)).join('');
-    const s3 = c3.map((v) => (v ? 1 : 0)).join('');
+    const inA = makeMask(k1);
+    const inB = makeMask(k2);
+    const out = applyLogicOp(inA, inB, op);
+
+    const nOut = countTrue(out);
+    const sA = inA.map((v) => (v ? 1 : 0)).join('');
+    const sB = inB.map((v) => (v ? 1 : 0)).join('');
+    const sOut = out.map((v) => (v ? 1 : 0)).join('');
 
     if (
-      n3 >= minActive &&
-      n3 <= length - 1 &&
-      s1 !== s2 &&
-      s1 !== s3 &&
-      s2 !== s3
+      nOut >= minActive &&
+      nOut <= length - 1 &&
+      sA !== sB &&
+      sA !== sOut &&
+      sB !== sOut
     ) {
-      return [c1, c2, c3];
+      if (order === '1_2_to_0') return [out, inA, inB];
+      if (order === '0_2_to_1') return [inA, out, inB];
+      return [inA, inB, out];
     }
   }
 
   // Deterministic clean fallback if random draw didn't satisfy constraints
-  const c1 = Array.from({ length }, (_, i) => i % 2 === 0);
-  const c2 = Array.from({ length }, (_, i) => i < Math.ceil(length / 2));
-  const c3 = applyLogicOp(c1, c2, op);
-  return [c1, c2, c3];
+  const inA = Array.from({ length }, (_, i) => i % 2 === 0 || (op === 'diff' && i < 3));
+  const inB = Array.from({ length }, (_, i) => i < Math.ceil(length / 2) && !(op === 'diff' && i === 0));
+  const out = applyLogicOp(inA, inB, op);
+  if (order === '1_2_to_0') return [out, inA, inB];
+  if (order === '0_2_to_1') return [inA, out, inB];
+  return [inA, inB, out];
+}
+
+interface LogicGridResult {
+  masks: boolean[][]; // 9 masks in row-major order (0..8)
+  targetVisiblePair: [boolean[], boolean[]];
+}
+
+/**
+ * Generates all 9 boolean masks for a 3x3 matrix along either rows or columns,
+ * using the specified operator and operand order.
+ */
+function generateLogicGrid(
+  rng: () => number,
+  length: number,
+  op: LogicOp,
+  axis: LogicAxis,
+  order: LogicOrder,
+  minActive: number,
+  maxActive: number
+): LogicGridResult {
+  const masks: boolean[][] = new Array(9);
+  for (let line = 0; line < 3; line++) {
+    const [m0, m1, m2] = generateLogicTriplet(rng, length, op, order, minActive, maxActive);
+    if (axis === 'row') {
+      masks[line * 3 + 0] = m0;
+      masks[line * 3 + 1] = m1;
+      masks[line * 3 + 2] = m2;
+    } else {
+      masks[0 * 3 + line] = m0;
+      masks[1 * 3 + line] = m1;
+      masks[2 * 3 + line] = m2;
+    }
+  }
+  const targetVisiblePair: [boolean[], boolean[]] =
+    axis === 'row' ? [masks[6], masks[7]] : [masks[2], masks[5]];
+  return { masks, targetVisiblePair };
+}
+
+function pickLogicConfig(
+  rng: () => number,
+  allowedOps: readonly LogicOp[],
+  allowMixedAxis: boolean,
+  allowMixedOrder: boolean
+): { op: LogicOp; axis: LogicAxis; order: LogicOrder } {
+  const op = pick(rng, allowedOps);
+  const axis: LogicAxis = allowMixedAxis ? pick(rng, ['row', 'col'] as const) : 'row';
+  // Only bijective ops (xor, xnor) guarantee a unique solution when cell[8] is an operand
+  const isInvertible = op === 'xor' || op === 'xnor';
+  const order: LogicOrder =
+    allowMixedOrder && isInvertible
+      ? pick(rng, ['0_1_to_2', '1_2_to_0', '0_2_to_1'] as const)
+      : '0_1_to_2';
+  return { op, axis, order };
+}
+
+const LOGIC_OP_NAMES: Record<LogicOp, string> = {
+  xor: 'XOR (Exclusive-OR)',
+  xnor: 'XNOR (Equivalence)',
+  or: 'OR (Union)',
+  and: 'AND (Intersection)',
+  diff: 'Set Difference (A \\ B)',
+  rdiff: 'Reverse Difference (B \\ A)',
+};
+
+const LOGIC_OP_SHORT: Record<LogicOp, string> = {
+  xor: 'XOR',
+  xnor: 'XNOR',
+  or: 'OR',
+  and: 'AND',
+  diff: 'A\\B',
+  rdiff: 'B\\A',
+};
+
+function describeLogicRule(
+  op: LogicOp,
+  axis: LogicAxis,
+  order: LogicOrder,
+  elementNoun: string
+): string {
+  const unit = axis === 'row' ? 'Column' : 'Row';
+  const dirPhrase = axis === 'row' ? 'across each row' : 'down each column';
+  const opShort = LOGIC_OP_SHORT[op];
+  const opFull = LOGIC_OP_NAMES[op];
+
+  if (order === '1_2_to_0') {
+    return `${elementNoun}: ${unit} 2 ${opShort} ${unit} 3 = ${unit} 1 ${dirPhrase} (${opFull})`;
+  }
+  if (order === '0_2_to_1') {
+    return `${elementNoun}: ${unit} 1 ${opShort} ${unit} 3 = ${unit} 2 ${dirPhrase} (${opFull})`;
+  }
+  return `${elementNoun}: ${unit} 1 ${opShort} ${unit} 2 = ${unit} 3 ${dirPhrase} (${opFull})`;
+}
+
+function getCompetingLogicOps(op: LogicOp): LogicOp[] {
+  const pool: LogicOp[] = ['xor', 'or', 'and', 'xnor', 'diff'];
+  return pool.filter((candidate) => candidate !== op);
 }
 
 interface GeneratedRaw {
@@ -811,40 +934,30 @@ function genTier6(rng: () => number): GeneratedRaw {
   const cells: MatrixCellSpec[] = [];
 
   if (rng() < 0.55) {
-    // 3x3 Pip Grid Union (OR) across each row
+    // 3x3 Pip Grid Logic across rows or columns
     const pipStyle = pick(rng, ['dot', 'square'] as const);
-    for (let r = 0; r < 3; r++) {
-      const [c1, c2, c3] = generateLogicRow(rng, 9, 'or', 2, 4);
-      cells.push(
-        { pipGrid: { cells: c1, pipStyle } },
-        { pipGrid: { cells: c2, pipStyle } },
-        { pipGrid: { cells: c3, pipStyle } }
-      );
+    const { op, axis, order } = pickLogicConfig(rng, ['or', 'and', 'xor'], true, false);
+    const { masks, targetVisiblePair } = generateLogicGrid(rng, 9, op, axis, order, 2, 4);
+    for (let i = 0; i < 9; i++) {
+      cells.push({ pipGrid: { cells: masks[i], pipStyle } });
     }
     const target = cells[8];
-    const row3Left = cells[6].pipGrid!.cells;
-    const row3Mid = cells[7].pipGrid!.cells;
+    const [visA, visB] = targetVisiblePair;
     return {
       cells,
       ruleFamily: 'logic',
       ruleCount: 1,
       ruleSummary: [
-        'Visuospatial Union (OR): Cell 3 in each row combines all active positions from Cell 1 and Cell 2',
-        'Overlapping positions remain active in the resulting 3×3 lattice',
+        describeLogicRule(op, axis, order, '3×3 Lattice'),
+        'Apply the same boolean rule uniformly to every position in the 3×3 grid',
       ],
       discrimination: 1.6,
       buildDistractors: (r) => {
         const list: { cell: MatrixCellSpec; label: string }[] = [
-          // Wrong principle: XOR instead of OR
-          {
-            cell: { pipGrid: { cells: applyLogicOp(row3Left, row3Mid, 'xor'), pipStyle } },
-            label: 'Wrong Principle (XOR)',
-          },
-          // Wrong principle: AND instead of OR
-          {
-            cell: { pipGrid: { cells: applyLogicOp(row3Left, row3Mid, 'and'), pipStyle } },
-            label: 'Wrong Principle (AND)',
-          },
+          ...getCompetingLogicOps(op).slice(0, 2).map((altOp) => ({
+            cell: { pipGrid: { cells: applyLogicOp(visA, visB, altOp), pipStyle } },
+            label: `Wrong Principle (${LOGIC_OP_SHORT[altOp]})`,
+          })),
           { cell: cloneCell(cells[7]), label: 'Repetition (Left)' },
           { cell: cloneCell(cells[5]), label: 'Repetition (Above)' },
         ];
@@ -994,43 +1107,34 @@ function genTier7(rng: () => number): GeneratedRaw {
 function genTier8(rng: () => number): GeneratedRaw {
   const cells: MatrixCellSpec[] = [];
   const useRadial = rng() < 0.55;
+  const { op, axis, order } = pickLogicConfig(rng, ['xor', 'diff', 'rdiff'], true, true);
 
   if (useRadial) {
     const outerRing = rng() < 0.7;
-    for (let r = 0; r < 3; r++) {
-      const [c1, c2, c3] = generateLogicRow(rng, 8, 'xor', 2, 5);
-      cells.push(
-        { radial: { spokes: c1, outerRing, centerDot: true } },
-        { radial: { spokes: c2, outerRing, centerDot: true } },
-        { radial: { spokes: c3, outerRing, centerDot: true } }
-      );
+    const { masks, targetVisiblePair } = generateLogicGrid(rng, 8, op, axis, order, 2, 5);
+    for (let i = 0; i < 9; i++) {
+      cells.push({ radial: { spokes: masks[i], outerRing, centerDot: true } });
     }
     const target = cells[8];
-    const r3a = cells[6].radial!.spokes;
-    const r3b = cells[7].radial!.spokes;
+    const [visA, visB] = targetVisiblePair;
 
     return {
       cells,
       ruleFamily: 'logic',
       ruleCount: 2,
       ruleSummary: [
-        'Visuospatial Exclusive-OR (XOR): In each row, Cell 3 keeps only the radial spokes that appear in Cell 1 OR Cell 2, but NOT both',
-        'Shared overlapping spokes cancel out and disappear in Column 3',
+        describeLogicRule(op, axis, order, 'Radial Spokes'),
+        'Evaluate the operator across all 8 spoke directions independently',
       ],
       discrimination: 1.75,
       buildDistractors: (r) => {
         const list: { cell: MatrixCellSpec; label: string }[] = [
-          // Classic Raven XOR lure: Union instead of XOR
-          {
-            cell: { radial: { spokes: applyLogicOp(r3a, r3b, 'or'), outerRing, centerDot: true } },
-            label: 'Wrong Principle (Union)',
-          },
-          // Intersection instead of XOR
-          {
-            cell: { radial: { spokes: applyLogicOp(r3a, r3b, 'and'), outerRing, centerDot: true } },
-            label: 'Wrong Principle (AND)',
-          },
+          ...getCompetingLogicOps(op).slice(0, 2).map((altOp) => ({
+            cell: { radial: { spokes: applyLogicOp(visA, visB, altOp), outerRing, centerDot: true } },
+            label: `Wrong Principle (${LOGIC_OP_SHORT[altOp]})`,
+          })),
           { cell: cloneCell(cells[7]), label: 'Repetition (Left)' },
+          { cell: cloneCell(cells[5]), label: 'Repetition (Above)' },
         ];
         // 1-spoke near misses
         for (let i = 0; i < 8; i++) {
@@ -1043,39 +1147,31 @@ function genTier8(rng: () => number): GeneratedRaw {
     };
   }
 
-  // 3x3 Pip Grid XOR across each row
+  // 3x3 Pip Grid Logic with mixed axis/order
   const pipStyle = pick(rng, ['dot', 'square'] as const);
-  for (let r = 0; r < 3; r++) {
-    const [c1, c2, c3] = generateLogicRow(rng, 9, 'xor', 3, 5);
-    cells.push(
-      { pipGrid: { cells: c1, pipStyle } },
-      { pipGrid: { cells: c2, pipStyle } },
-      { pipGrid: { cells: c3, pipStyle } }
-    );
+  const { masks, targetVisiblePair } = generateLogicGrid(rng, 9, op, axis, order, 3, 5);
+  for (let i = 0; i < 9; i++) {
+    cells.push({ pipGrid: { cells: masks[i], pipStyle } });
   }
   const target = cells[8];
-  const r3a = cells[6].pipGrid!.cells;
-  const r3b = cells[7].pipGrid!.cells;
+  const [visA, visB] = targetVisiblePair;
   return {
     cells,
     ruleFamily: 'logic',
     ruleCount: 2,
     ruleSummary: [
-      'Visuospatial Exclusive-OR (XOR): In each row, Cell 3 retains elements present in Cell 1 OR Cell 2, excluding overlaps',
-      'Positions present in both Cell 1 and Cell 2 cancel out in Cell 3',
+      describeLogicRule(op, axis, order, '3×3 Lattice'),
+      'Check both row-wise and column-wise alignment to confirm the active operator',
     ],
     discrimination: 1.75,
     buildDistractors: (r) => {
       const list: { cell: MatrixCellSpec; label: string }[] = [
-        {
-          cell: { pipGrid: { cells: applyLogicOp(r3a, r3b, 'or'), pipStyle } },
-          label: 'Wrong Principle (Union)',
-        },
-        {
-          cell: { pipGrid: { cells: applyLogicOp(r3a, r3b, 'and'), pipStyle } },
-          label: 'Wrong Principle (AND)',
-        },
+        ...getCompetingLogicOps(op).slice(0, 2).map((altOp) => ({
+          cell: { pipGrid: { cells: applyLogicOp(visA, visB, altOp), pipStyle } },
+          label: `Wrong Principle (${LOGIC_OP_SHORT[altOp]})`,
+        })),
         { cell: cloneCell(cells[7]), label: 'Repetition (Left)' },
+        { cell: cloneCell(cells[5]), label: 'Repetition (Above)' },
       ];
       for (let i = 0; i < 9; i++) {
         const cand = cloneCell(target);
@@ -1087,18 +1183,19 @@ function genTier8(rng: () => number): GeneratedRaw {
   };
 }
 
-/** Tier 9 (b ≈ +1.85): Dual-layer Hybrid — Radial/Grid XOR + Independent Outer Frame Dist-3 or Satellite Orbit */
+/** Tier 9 (b ≈ +1.85): Dual-layer Hybrid — Radial Logic (mixed op/axis/order) + Independent Outer Frame Dist-3 */
 function genTier9(rng: () => number): GeneratedRaw {
   const cells: MatrixCellSpec[] = [];
   const frames3 = shuffle(rng, FRAME_SHAPES);
   const shiftFrame: 1 | 2 = rng() < 0.5 ? 1 : 2;
+  const { op, axis, order } = pickLogicConfig(rng, ['xor', 'xnor', 'diff', 'rdiff'], true, true);
+  const { masks, targetVisiblePair } = generateLogicGrid(rng, 8, op, axis, order, 2, 5);
 
   for (let r = 0; r < 3; r++) {
-    const [c1, c2, c3] = generateLogicRow(rng, 8, 'xor', 2, 5);
-    const masks = [c1, c2, c3];
     for (let c = 0; c < 3; c++) {
+      const idx = r * 3 + c;
       cells.push({
-        radial: { spokes: masks[c], outerRing: false, centerDot: true },
+        radial: { spokes: masks[idx], outerRing: false, centerDot: true },
         frame: {
           shape: frames3[dist3Index(r, c, shiftFrame)],
           dashed: (r + c) % 2 === 1,
@@ -1108,15 +1205,14 @@ function genTier9(rng: () => number): GeneratedRaw {
   }
 
   const target = cells[8];
-  const r3a = cells[6].radial!.spokes;
-  const r3b = cells[7].radial!.spokes;
+  const [visA, visB] = targetVisiblePair;
 
   return {
     cells,
     ruleFamily: 'logic',
     ruleCount: 3,
     ruleSummary: [
-      'Radial Spokes: Row-wise Exclusive-OR (XOR) — overlapping spokes cancel out in Column 3',
+      describeLogicRule(op, axis, order, 'Radial Spokes'),
       `Outer Frame: Distribution of 3 (${frames3.join(', ')}) across rows and columns`,
       'Frame Stroke: Alternates Solid / Dashed in a checkerboard parity across the 3×3 matrix',
     ],
@@ -1131,10 +1227,12 @@ function genTier9(rng: () => number): GeneratedRaw {
           list.push({ cell: cand, label: 'Near Miss (Frame)' });
         }
       }
-      // Correct frame, wrong principle (OR)
-      const candOr = cloneCell(target);
-      candOr.radial!.spokes = applyLogicOp(r3a, r3b, 'or');
-      list.push({ cell: candOr, label: 'Wrong Principle (Union)' });
+      // Correct frame, wrong principle
+      for (const altOp of getCompetingLogicOps(op).slice(0, 2)) {
+        const candAlt = cloneCell(target);
+        candAlt.radial!.spokes = applyLogicOp(visA, visB, altOp);
+        list.push({ cell: candAlt, label: `Wrong Principle (${LOGIC_OP_SHORT[altOp]})` });
+      }
 
       // Correct frame, 1-spoke flip
       for (let i = 0; i < 8; i++) {
@@ -1147,25 +1245,26 @@ function genTier9(rng: () => number): GeneratedRaw {
   };
 }
 
-/** Tier 10 (b ≈ +2.35): Apex 4-Rule Composition — 45° Asymmetric Rotation + Dist-3 Fill + Dist-3 Inner Core + Satellite Orbit (or XOR + Orbit + Frame) */
+/** Tier 10 (b ≈ +2.35): Apex 4-Rule Composition — 45° Asymmetric Rotation + Dist-3 Fill + Dist-3 Inner Core + Satellite Orbit (or Mixed Logic + Orbit + Frame) */
 function genTier10(rng: () => number): GeneratedRaw {
   const cells: MatrixCellSpec[] = [];
 
   if (rng() < 0.5) {
-    // 3x3 Pip Grid XOR + Orbiting Satellite + Outer Frame Dist-3
+    // 3x3 Pip Grid Logic (mixed op/axis/order) + Orbiting Satellite + Outer Frame Dist-3
     const pipStyle = pick(rng, ['dot', 'square'] as const);
     const frames3 = shuffle(rng, FRAME_SHAPES);
     const shiftFrame: 1 | 2 = rng() < 0.5 ? 1 : 2;
     const satStart = Math.floor(rng() * 8);
     const satStepCol = pick(rng, [1, -1, 2, -2]);
     const satStepRow = pick(rng, [2, -2]);
+    const { op, axis, order } = pickLogicConfig(rng, ['xor', 'xnor', 'diff', 'rdiff'], true, true);
+    const { masks, targetVisiblePair } = generateLogicGrid(rng, 9, op, axis, order, 3, 5);
 
     for (let r = 0; r < 3; r++) {
-      const [c1, c2, c3] = generateLogicRow(rng, 9, 'xor', 3, 5);
-      const masks = [c1, c2, c3];
       for (let c = 0; c < 3; c++) {
+        const idx = r * 3 + c;
         cells.push({
-          pipGrid: { cells: masks[c], pipStyle },
+          pipGrid: { cells: masks[idx], pipStyle },
           frame: {
             shape: frames3[dist3Index(r, c, shiftFrame)],
             dashed: false,
@@ -1180,15 +1279,14 @@ function genTier10(rng: () => number): GeneratedRaw {
     }
 
     const target = cells[8];
-    const r3a = cells[6].pipGrid!.cells;
-    const r3b = cells[7].pipGrid!.cells;
+    const [visA, visB] = targetVisiblePair;
 
     return {
       cells,
       ruleFamily: 'composition',
       ruleCount: 4,
       ruleSummary: [
-        '3×3 Inner Lattice: Row-wise Exclusive-OR (XOR) where shared nodes cancel out',
+        describeLogicRule(op, axis, order, '3×3 Inner Lattice'),
         `Outer Frame: Distribution of 3 (${frames3.join(', ')}) across rows and columns`,
         `Perimeter Diamond: Moves ${Math.abs(satStepCol) * 45}° ${satStepCol > 0 ? 'clockwise' : 'counter-clockwise'} per column and ${Math.abs(satStepRow) * 45}° per row`,
         'Perimeter Diamond Fill: Alternates Solid / Outline on every adjacent step',
@@ -1213,9 +1311,11 @@ function genTier10(rng: () => number): GeneratedRaw {
             list.push({ cell: c, label: 'Near Miss (Frame)' });
           }
         }
-        const wrongLogic = cloneCell(target);
-        wrongLogic.pipGrid!.cells = applyLogicOp(r3a, r3b, 'or');
-        list.push({ cell: wrongLogic, label: 'Wrong Principle (Union)' });
+        for (const altOp of getCompetingLogicOps(op).slice(0, 2)) {
+          const wrongLogic = cloneCell(target);
+          wrongLogic.pipGrid!.cells = applyLogicOp(visA, visB, altOp);
+          list.push({ cell: wrongLogic, label: `Wrong Principle (${LOGIC_OP_SHORT[altOp]})` });
+        }
 
         for (let i = 0; i < 9; i++) {
           const c = cloneCell(target);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateMatrixItem, serializeCell } from './matrixGenerator';
+import { applyLogicOp, generateMatrixItem, serializeCell } from './matrixGenerator';
 import { tierToBaseDifficulty } from './psychometrics';
 
 test('procedural matrix generator produces valid, unique 8-option items across all 10 tiers', () => {
@@ -43,4 +43,44 @@ test('matrix generator is deterministic for a given seed and difficulty', () => 
   const a = generateMatrixItem(0.0, 123456);
   const b = generateMatrixItem(0.0, 123456);
   assert.deepEqual(a, b);
+});
+
+test('applyLogicOp evaluates all 6 boolean operators accurately', () => {
+  const a = [true, true, false, false];
+  const b = [true, false, true, false];
+
+  assert.deepEqual(applyLogicOp(a, b, 'xor'), [false, true, true, false]);
+  assert.deepEqual(applyLogicOp(a, b, 'xnor'), [true, false, false, true]);
+  assert.deepEqual(applyLogicOp(a, b, 'or'), [true, true, true, false]);
+  assert.deepEqual(applyLogicOp(a, b, 'and'), [true, false, false, false]);
+  assert.deepEqual(applyLogicOp(a, b, 'diff'), [false, true, false, false]);
+  assert.deepEqual(applyLogicOp(a, b, 'rdiff'), [false, false, true, false]);
+});
+
+test('logic tiers generate mixed axes, operand orders, and expanded operators', () => {
+  const summaries: string[] = [];
+  for (const tier of [6, 8, 9, 10]) {
+    const baseB = tierToBaseDifficulty(tier);
+    for (let sample = 0; sample < 40; sample++) {
+      const item = generateMatrixItem(baseB, tier * 99991 + sample * 313);
+      const uniqueKeys = new Set(item.options.map(serializeCell));
+      assert.equal(uniqueKeys.size, 8);
+      assert.equal(serializeCell(item.options[item.correctIndex]), serializeCell(item.cells[8]));
+      summaries.push(item.ruleSummary.join(' | '));
+    }
+  }
+
+  const joined = summaries.join('\n');
+  assert.ok(joined.includes('across each row'), 'Expected row-wise logic items');
+  assert.ok(joined.includes('down each column'), 'Expected column-wise logic items');
+  assert.ok(
+    joined.includes('= Column 1') || joined.includes('= Row 1'),
+    'Expected 1_2_to_0 operand order'
+  );
+  assert.ok(
+    joined.includes('= Column 2') || joined.includes('= Row 2'),
+    'Expected 0_2_to_1 operand order'
+  );
+  assert.ok(joined.includes('XNOR'), 'Expected XNOR operator');
+  assert.ok(joined.includes('A\\B') || joined.includes('B\\A'), 'Expected set-difference operators');
 });

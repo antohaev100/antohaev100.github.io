@@ -14,7 +14,11 @@ export type ScaleSize = 'sm' | 'md' | 'lg';
 
 export type InnerShape = 'none' | 'dot' | 'square' | 'triangle' | 'ring' | 'plus';
 
-export type LogicOp = 'xor' | 'or' | 'and';
+export type LogicOp = 'xor' | 'or' | 'and' | 'xnor' | 'diff' | 'rdiff';
+
+export type LogicAxis = 'row' | 'col';
+
+export type LogicOrder = '0_1_to_2' | '1_2_to_0' | '0_2_to_1';
 
 export type RuleFamily =
   | 'progression'
