@@ -1,0 +1,306 @@
+import type { AbilityEstimate, RuleFamily, TrialRecord } from './types';
+
+// Quadrature grid for Bayesian Expected A Posteriori (EAP) estimation
+const THETA_MIN = -4.0;
+const THETA_MAX = 4.0;
+const THETA_STEP = 0.05;
+const QUADRATURE_POINTS: number[] = [];
+const PRIOR_WEIGHTS: number[] = [];
+
+// Standard normal PDF
+function normalPdf(x: number): number {
+  return Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+}
+
+for (let i = 0; i <= Math.round((THETA_MAX - THETA_MIN) / THETA_STEP); i++) {
+  const t = Number((THETA_MIN + i * THETA_STEP).toFixed(4));
+  QUADRATURE_POINTS.push(t);
+  PRIOR_WEIGHTS.push(normalPdf(t) * THETA_STEP);
+}
+
+/**
+ * High-precision standard normal CDF Phi(z) using Abramowitz & Stegun 7.1.26 erf approximation.
+ * Guaranteed Phi(0) = 0.5 exactly.
+ */
+export function normalCdf(z: number): number {
+  if (z === 0) return 0.5;
+  const sign = z < 0 ? -1 : 1;
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const a1 = 0.254829592;
+  const a2 = -0.284496736;
+  const a3 = 1.421413741;
+  const a4 = -1.453152027;
+  const a5 = 1.061405429;
+  const erf =
+    1 -
+    (((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t) * Math.exp(-x * x);
+  return 0.5 * (1 + sign * erf);
+}
+
+/**
+ * 3-Parameter Logistic (3PL) Item Response Function:
+ * P(correct | theta) = c + (1 - c) / (1 + exp(-a * (theta - b)))
+ */
+export function irtProbability(
+  theta: number,
+  a: number,
+  b: number,
+  c = 0.125
+): number {
+  const exponent = -a * (theta - b);
+  const logistic = 1 / (1 + Math.exp(Math.max(-30, Math.min(30, exponent))));
+  return c + (1 - c) * logistic;
+}
+
+export function thetaToIq(theta: number): number {
+  const raw = Math.round(100 + 15 * theta);
+  return Math.max(55, Math.min(160, raw));
+}
+
+export function thetaToPercentile(theta: number): number {
+  if (Math.abs(theta) < 1e-6) return 50.0;
+  const pct = normalCdf(theta) * 100;
+  return Number(Math.max(0.1, Math.min(99.9, pct)).toFixed(1));
+}
+
+export function classifyIq(iq: number): string {
+  if (iq >= 130) return 'Very Superior';
+  if (iq >= 120) return 'Superior';
+  if (iq >= 110) return 'High Average';
+  if (iq >= 90) return 'Average';
+  if (iq >= 80) return 'Low Average';
+  if (iq >= 70) return 'Borderline';
+  return 'Below Norm';
+}
+
+export function createInitialEstimate(): AbilityEstimate {
+  return {
+    theta: 0,
+    se: 1.0,
+    iq: 100,
+    iqLow: 71,
+    iqHigh: 129,
+    percentile: 50.0,
+    classification: 'Average',
+  };
+}
+
+export interface ResponseObservation {
+  a: number;
+  b: number;
+  c: number;
+  isCorrect: boolean;
+}
+
+/**
+ * Expected A Posteriori (EAP) Bayesian estimation over standard normal prior N(0, 1).
+ * Starts cleanly at theta = 0.0 (IQ 100, 50.0th percentile) when responses are empty,
+ * and updates smoothly after every single item without MLE divergence.
+ */
+export function estimateAbilityEAP(
+  responses: ResponseObservation[]
+): AbilityEstimate {
+  if (responses.length === 0) {
+    return createInitialEstimate();
+  }
+
+  const logPosteriors: number[] = new Array(QUADRATURE_POINTS.length);
+  let maxLogP = -Infinity;
+
+  for (let i = 0; i < QUADRATURE_POINTS.length; i++) {
+    const theta = QUADRATURE_POINTS[i];
+    let logL = Math.log(PRIOR_WEIGHTS[i]);
+    for (let j = 0; j < responses.length; j++) {
+      const r = responses[j];
+      const p = irtProbability(theta, r.a, r.b, r.c);
+      const prob = r.isCorrect ? p : 1 - p;
+      logL += Math.log(Math.max(1e-12, prob));
+    }
+    logPosteriors[i] = logL;
+    if (logL > maxLogP) maxLogP = logL;
+  }
+
+  let sumW = 0;
+  let sumThetaW = 0;
+  const weights: number[] = new Array(QUADRATURE_POINTS.length);
+
+  for (let i = 0; i < QUADRATURE_POINTS.length; i++) {
+    const w = Math.exp(logPosteriors[i] - maxLogP);
+    weights[i] = w;
+    sumW += w;
+    sumThetaW += QUADRATURE_POINTS[i] * w;
+  }
+
+  const meanTheta = sumThetaW / sumW;
+
+  let sumVarW = 0;
+  for (let i = 0; i < QUADRATURE_POINTS.length; i++) {
+    const diff = QUADRATURE_POINTS[i] - meanTheta;
+    sumVarW += diff * diff * weights[i];
+  }
+
+  const se = Math.sqrt(Math.max(0.02, sumVarW / sumW));
+  const clampedTheta = Math.max(-3.2, Math.min(3.6, meanTheta));
+  const iq = thetaToIq(clampedTheta);
+  const ciHalfWidth = Math.round(1.96 * se * 15);
+  const iqLow = Math.max(55, iq - ciHalfWidth);
+  const iqHigh = Math.min(160, iq + ciHalfWidth);
+
+  return {
+    theta: Number(clampedTheta.toFixed(3)),
+    se: Number(se.toFixed(3)),
+    iq,
+    iqLow,
+    iqHigh,
+    percentile: thetaToPercentile(clampedTheta),
+    classification: classifyIq(iq),
+  };
+}
+
+/**
+ * Target difficulty (b) for the next item using Maximum Information targeting
+ * with slight early-trial step amplification so users feel responsive adaptation
+ * right from the 50th percentile starting point.
+ */
+export function selectNextTargetDifficulty(
+  currentTheta: number,
+  trials: { isCorrect: boolean; difficulty: number }[]
+): number {
+  if (trials.length === 0) {
+    // Every user starts strictly at the 50th percentile (b = 0.0)
+    return 0.0;
+  }
+
+  const last = trials[trials.length - 1];
+  // Under 3PL (c = 0.125), maximum Fisher information occurs slightly above theta (~theta + 0.15)
+  let target = currentTheta + 0.1;
+
+  // Early trials (first 4 items) get a modest adaptive nudge in direction of last result
+  // so high/low performers climb or descend smoothly without stalling.
+  if (trials.length <= 4) {
+    target += last.isCorrect ? 0.25 : -0.25;
+  } else if (trials.length >= 2) {
+    const prev = trials[trials.length - 2];
+    if (last.isCorrect && prev.isCorrect) {
+      target += 0.2;
+    } else if (!last.isCorrect && !prev.isCorrect) {
+      target -= 0.2;
+    }
+  }
+
+  return Number(Math.max(-2.1, Math.min(2.45, target)).toFixed(2));
+}
+
+/**
+ * Maps a continuous IRT difficulty b in [-2.2, +2.5] to one of 10 procedural complexity tiers.
+ */
+export function difficultyToTier(b: number): number {
+  if (b <= -1.75) return 1;
+  if (b <= -1.15) return 2;
+  if (b <= -0.6) return 3;
+  if (b <= -0.15) return 4;
+  if (b <= 0.25) return 5;
+  if (b <= 0.65) return 6;
+  if (b <= 1.1) return 7;
+  if (b <= 1.55) return 8;
+  if (b <= 2.0) return 9;
+  return 10;
+}
+
+export function tierToBaseDifficulty(tier: number): number {
+  const table: Record<number, number> = {
+    1: -2.0,
+    2: -1.45,
+    3: -0.85,
+    4: -0.35,
+    5: 0.0,
+    6: 0.45,
+    7: 0.9,
+    8: 1.35,
+    9: 1.85,
+    10: 2.35,
+  };
+  return table[Math.max(1, Math.min(10, tier))] ?? 0.0;
+}
+
+export interface RuleProfileStat {
+  family: RuleFamily;
+  label: string;
+  correct: number;
+  total: number;
+  accuracy: number;
+  avgDifficulty: number;
+}
+
+const RULE_LABELS: Record<RuleFamily, string> = {
+  progression: 'Quantitative Progression',
+  distribution: 'Distribution of Three',
+  rotation: 'Spatial Rotation & Orbit',
+  logic: 'Visuospatial Logic (XOR / Union)',
+  composition: 'Multi-Rule Composition',
+};
+
+export function summarizeRuleProfile(trials: TrialRecord[]): RuleProfileStat[] {
+  const groups = new Map<
+    RuleFamily,
+    { correct: number; total: number; diffSum: number }
+  >();
+
+  for (const t of trials) {
+    const fam = t.item.ruleFamily;
+    const entry = groups.get(fam) ?? { correct: 0, total: 0, diffSum: 0 };
+    entry.total += 1;
+    if (t.isCorrect) entry.correct += 1;
+    entry.diffSum += t.item.difficulty;
+    groups.set(fam, entry);
+  }
+
+  const order: RuleFamily[] = [
+    'progression',
+    'distribution',
+    'rotation',
+    'logic',
+    'composition',
+  ];
+
+  return order
+    .filter((f) => groups.has(f))
+    .map((f) => {
+      const g = groups.get(f)!;
+      return {
+        family: f,
+        label: RULE_LABELS[f],
+        correct: g.correct,
+        total: g.total,
+        accuracy: Math.round((g.correct / g.total) * 100),
+        avgDifficulty: Number((g.diffSum / g.total).toFixed(2)),
+      };
+    });
+}
+
+export function computeMedian(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 0) {
+    return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+  }
+  return Math.round(sorted[mid]);
+}
+
+export function formatOrdinal(percentile: number): string {
+  const rounded = Math.round(percentile);
+  const mod100 = rounded % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${percentile.toFixed(1)}th`;
+  switch (rounded % 10) {
+    case 1:
+      return `${percentile.toFixed(1)}st`;
+    case 2:
+      return `${percentile.toFixed(1)}nd`;
+    case 3:
+      return `${percentile.toFixed(1)}rd`;
+    default:
+      return `${percentile.toFixed(1)}th`;
+  }
+}
