@@ -76,6 +76,31 @@ function resolveFill(fill: FillStyle, patternId: string): string {
   }
 }
 
+const ORIENTATION_DOT_SHAPES = new Set<PrimaryShape>([
+  'circle',
+  'diamond',
+  'hexagon',
+  'pentagon',
+  'cross',
+]);
+
+function renderOrientationDot(shape: PrimaryShape, r: number, fillStyle: FillStyle) {
+  if (!ORIENTATION_DOT_SHAPES.has(shape)) return null;
+  const dotR = Math.max(2.1, r * 0.14);
+  const dotY = -r * 0.64;
+  const isSolid = fillStyle === 'solid';
+  return (
+    <circle
+      cx={0}
+      cy={dotY}
+      r={dotR}
+      fill={isSolid ? '#FFFFFF' : INK}
+      stroke={isSolid ? 'none' : '#FFFFFF'}
+      strokeWidth={isSolid ? 0 : 0.9}
+    />
+  );
+}
+
 function renderPrimaryShape(
   shape: PrimaryShape,
   r: number,
@@ -403,6 +428,7 @@ export function MatrixCellSvg({ cell, className = 'w-full h-full', label }: Matr
               fillAttr,
               cell.primary!.count > 1 ? 2.1 : 2.5
             )}
+            {renderOrientationDot(cell.primary!.shape, primaryR, cell.primary!.fill)}
           </g>
         ))}
 
