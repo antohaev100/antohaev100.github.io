@@ -53,6 +53,11 @@ export function irtProbability(
   return c + (1 - c) * logistic;
 }
 
+export function iqToTheta(iq: number): number {
+  const clamped = Math.max(55, Math.min(160, iq));
+  return Number(((clamped - 100) / 15).toFixed(4));
+}
+
 export function thetaToIq(theta: number): number {
   const raw = Math.round(100 + 15 * theta);
   return Math.max(55, Math.min(160, raw));
@@ -74,15 +79,19 @@ export function classifyIq(iq: number): string {
   return 'Below Norm';
 }
 
-export function createInitialEstimate(): AbilityEstimate {
+export function createInitialEstimate(startingIq = 100): AbilityEstimate {
+  const theta = iqToTheta(startingIq);
+  const se = 1.0;
+  const iq = thetaToIq(theta);
+  const ciHalfWidth = Math.round(1.96 * se * 15);
   return {
-    theta: 0,
-    se: 1.0,
-    iq: 100,
-    iqLow: 71,
-    iqHigh: 129,
-    percentile: 50.0,
-    classification: 'Average',
+    theta: Number(theta.toFixed(3)),
+    se,
+    iq,
+    iqLow: Math.max(55, iq - ciHalfWidth),
+    iqHigh: Math.min(160, iq + ciHalfWidth),
+    percentile: thetaToPercentile(theta),
+    classification: classifyIq(iq),
   };
 }
 
@@ -94,15 +103,16 @@ export interface ResponseObservation {
 }
 
 /**
- * Expected A Posteriori (EAP) Bayesian estimation over standard normal prior N(0, 1).
- * Starts cleanly at theta = 0.0 (IQ 100, 50.0th percentile) when responses are empty,
+ * Expected A Posteriori (EAP) Bayesian estimation over normal prior N(priorMeanTheta, 1).
+ * Defaults to theta = 0.0 (IQ 100, 50.0th percentile) when responses are empty,
  * and updates smoothly after every single item without MLE divergence.
  */
 export function estimateAbilityEAP(
-  responses: ResponseObservation[]
+  responses: ResponseObservation[],
+  priorMeanTheta = 0
 ): AbilityEstimate {
   if (responses.length === 0) {
-    return createInitialEstimate();
+    return createInitialEstimate(thetaToIq(priorMeanTheta));
   }
 
   const logPosteriors: number[] = new Array(QUADRATURE_POINTS.length);
@@ -110,7 +120,11 @@ export function estimateAbilityEAP(
 
   for (let i = 0; i < QUADRATURE_POINTS.length; i++) {
     const theta = QUADRATURE_POINTS[i];
-    let logL = Math.log(PRIOR_WEIGHTS[i]);
+    const priorWeight =
+      priorMeanTheta === 0
+        ? PRIOR_WEIGHTS[i]
+        : Math.max(1e-12, normalPdf(theta - priorMeanTheta) * THETA_STEP);
+    let logL = Math.log(priorWeight);
     for (let j = 0; j < responses.length; j++) {
       const r = responses[j];
       const p = irtProbability(theta, r.a, r.b, r.c);
@@ -158,34 +172,63 @@ export function estimateAbilityEAP(
   };
 }
 
+export interface DifficultyTrialInput {
+  isCorrect: boolean;
+  difficulty: number;
+  responseTimeMs?: number;
+}
+
+const FAST_CORRECT_MS = 8000;
+const SLOW_WRONG_MS = 15000;
+
 /**
- * Target difficulty (b) for the next item using Maximum Information targeting
- * with slight early-trial step amplification so users feel responsive adaptation
- * right from the 50th percentile starting point.
+ * Target difficulty (b) for the next item using:
+ * - Pre-reversal step-up/confirm-then-jump targeting (Tactic 1)
+ * - Asymmetric response-time boost (Tactic 2: fast+correct boosts up; slow+wrong boosts down)
+ * - Post-reversal 3PL Maximum Information targeting (~theta + 0.1)
  */
 export function selectNextTargetDifficulty(
   currentTheta: number,
-  trials: { isCorrect: boolean; difficulty: number }[]
+  trials: DifficultyTrialInput[],
+  startingTheta = 0
 ): number {
   if (trials.length === 0) {
-    // Every user starts strictly at the 50th percentile (b = 0.0)
-    return 0.0;
+    return Number(Math.max(-2.1, Math.min(2.45, startingTheta)).toFixed(2));
   }
 
   const last = trials[trials.length - 1];
-  // Under 3PL (c = 0.125), maximum Fisher information occurs slightly above theta (~theta + 0.15)
-  let target = currentTheta + 0.1;
+  const hasCorrect = trials.some((t) => t.isCorrect);
+  const hasIncorrect = trials.some((t) => !t.isCorrect);
+  const isPreReversal = !(hasCorrect && hasIncorrect);
+  const rt = last.responseTimeMs;
 
-  // Early trials (first 4 items) get a modest adaptive nudge in direction of last result
-  // so high/low performers climb or descend smoothly without stalling.
-  if (trials.length <= 4) {
-    target += last.isCorrect ? 0.25 : -0.25;
-  } else if (trials.length >= 2) {
-    const prev = trials[trials.length - 2];
-    if (last.isCorrect && prev.isCorrect) {
-      target += 0.2;
-    } else if (!last.isCorrect && !prev.isCorrect) {
-      target -= 0.2;
+  let target: number;
+
+  if (isPreReversal && last.isCorrect) {
+    // Tactic 1 + 2 (upward): bold pre-reversal climbs, boosted when solved quickly (<8s)
+    const isFast = rt !== undefined && rt > 0 && rt < FAST_CORRECT_MS;
+    const step = isFast ? 0.85 : 0.65;
+    target = Math.max(currentTheta + 0.1, last.difficulty) + step;
+  } else if (isPreReversal && !last.isCorrect) {
+    // Tactic 1 + 2 (downward): gentle 1st-miss step to guard against misclicks,
+    // then larger confirmed downward steps, boosted only when slow+wrong (>=15s).
+    if (trials.length === 1) {
+      target = last.difficulty - 0.35;
+    } else {
+      const isSlow = rt !== undefined && rt >= SLOW_WRONG_MS;
+      const step = isSlow ? 0.85 : 0.65;
+      target = Math.min(currentTheta, last.difficulty) - step;
+    }
+  } else {
+    // Post-reversal: 3PL Maximum Fisher Information targeting (~theta + 0.1)
+    target = currentTheta + 0.1;
+    if (trials.length >= 2) {
+      const prev = trials[trials.length - 2];
+      if (last.isCorrect && prev.isCorrect) {
+        target += 0.2;
+      } else if (!last.isCorrect && !prev.isCorrect) {
+        target -= 0.2;
+      }
     }
   }
 

@@ -112,7 +112,7 @@ export interface AbilityEstimate {
 
 export type AssessmentMode = 'standard' | 'practice';
 
-export type AssessmentLength = 12 | 18 | 24;
+export type AssessmentLength = 12 | 18 | 24 | 'unlimited' | 'confidence';
 
 export interface SavedSession {
   id: string;

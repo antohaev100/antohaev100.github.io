@@ -5,6 +5,7 @@ import {
   createInitialEstimate,
   difficultyToTier,
   estimateAbilityEAP,
+  iqToTheta,
   irtProbability,
   normalCdf,
   selectNextTargetDifficulty,
@@ -86,4 +87,55 @@ test('IQ clamping and classifications behave sensibly', () => {
   assert.equal(thetaToPercentile(0), 50.0);
   assert.equal(classifyIq(132), 'Very Superior');
   assert.equal(classifyIq(100), 'Average');
+});
+
+test('custom starting IQ sets initial estimate, prior mean, and first item difficulty', () => {
+  assert.equal(iqToTheta(130), 2);
+  assert.equal(iqToTheta(70), -2);
+  assert.equal(iqToTheta(200), 4);
+  assert.equal(iqToTheta(10), -3);
+
+  const highInit = createInitialEstimate(130);
+  assert.equal(highInit.iq, 130);
+  assert.equal(highInit.theta, 2);
+  assert.ok(highInit.percentile > 97);
+
+  const firstB = selectNextTargetDifficulty(highInit.theta, [], highInit.theta);
+  assert.equal(firstB, 2.0);
+
+  const emptyPrior = estimateAbilityEAP([], highInit.theta);
+  assert.equal(emptyPrior.iq, 130);
+});
+
+test('upward pre-reversal jumps escalate rapidly and fast responses boost further', () => {
+  const fastB1 = selectNextTargetDifficulty(0.4, [{ isCorrect: true, difficulty: 0.0, responseTimeMs: 4500 }]);
+  const slowB1 = selectNextTargetDifficulty(0.4, [{ isCorrect: true, difficulty: 0.0, responseTimeMs: 20000 }]);
+  assert.ok(fastB1 > slowB1, `Fast correct (${fastB1}) should jump higher than slow correct (${slowB1})`);
+  assert.ok(fastB1 >= 0.85, `Expected >= 0.85 after fast correct, got ${fastB1}`);
+
+  const fastB2 = selectNextTargetDifficulty(0.9, [
+    { isCorrect: true, difficulty: 0.0, responseTimeMs: 4500 },
+    { isCorrect: true, difficulty: fastB1, responseTimeMs: 5000 },
+  ]);
+  assert.ok(fastB2 >= 1.7, `Expected >= 1.70 by item 3 for fast outlier, got ${fastB2}`);
+});
+
+test('downward pre-reversal uses gentle first-miss step and boosts only on confirmed slow misses', () => {
+  const after1Miss = selectNextTargetDifficulty(-0.4, [
+    { isCorrect: false, difficulty: 0.0, responseTimeMs: 2000 },
+  ]);
+  assert.equal(after1Miss, -0.35, 'First miss should take gentle -0.35 step to guard against misclicks');
+
+  const after2FastMisses = selectNextTargetDifficulty(-0.7, [
+    { isCorrect: false, difficulty: 0.0, responseTimeMs: 2000 },
+    { isCorrect: false, difficulty: -0.35, responseTimeMs: 2000 },
+  ]);
+  const after2SlowMisses = selectNextTargetDifficulty(-0.7, [
+    { isCorrect: false, difficulty: 0.0, responseTimeMs: 20000 },
+    { isCorrect: false, difficulty: -0.35, responseTimeMs: 20000 },
+  ]);
+  assert.ok(
+    after2SlowMisses < after2FastMisses,
+    `Slow confirmed miss (${after2SlowMisses}) should drop further than fast miss (${after2FastMisses})`
+  );
 });
