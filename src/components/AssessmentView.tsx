@@ -53,16 +53,44 @@ export function AssessmentView({
   onExit,
 }: AssessmentViewProps) {
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
+  const [struckOut, setStruckOut] = useState<Set<number>>(() => new Set());
   const [itemStartTime, setItemStartTime] = useState<number>(() => Date.now());
   const [elapsedMs, setElapsedMs] = useState<number>(0);
 
-  // Reset local selection and timer whenever a new matrix item arrives
+  // Reset local selection, strikeouts, and timer whenever a new matrix item arrives
   useEffect(() => {
     setSelectedOption(null);
+    setStruckOut(new Set());
     const now = Date.now();
     setItemStartTime(now);
     setElapsedMs(0);
   }, [currentItem.id]);
+
+  const toggleStrikeout = (idx: number) => {
+    if (pendingReviewTrial) return;
+    setStruckOut((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) {
+        next.delete(idx);
+      } else {
+        next.add(idx);
+        setSelectedOption((sel) => (sel === idx ? null : sel));
+      }
+      return next;
+    });
+  };
+
+  const selectOption = (idx: number) => {
+    if (pendingReviewTrial) return;
+    if (struckOut.has(idx)) {
+      setStruckOut((prev) => {
+        const next = new Set(prev);
+        next.delete(idx);
+        return next;
+      });
+    }
+    setSelectedOption(idx);
+  };
 
   // Live item timer (paused while reviewing in Practice mode)
   useEffect(() => {
@@ -89,8 +117,11 @@ export function AssessmentView({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
-      if (!pendingReviewTrial && e.key >= '1' && e.key <= '8') {
-        setSelectedOption(Number(e.key) - 1);
+      if (!pendingReviewTrial && e.key >= '1' && e.key <= '9') {
+        const idx = Number(e.key) - 1;
+        if (idx < currentItem.options.length) {
+          selectOption(idx);
+        }
       } else if (e.key === 'Enter') {
         if (pendingReviewTrial) {
           e.preventDefault();
@@ -104,7 +135,15 @@ export function AssessmentView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedOption, pendingReviewTrial, itemStartTime, onSubmitAnswer, onAdvanceFromPractice]);
+  }, [
+    selectedOption,
+    struckOut,
+    pendingReviewTrial,
+    itemStartTime,
+    currentItem.options.length,
+    onSubmitAnswer,
+    onAdvanceFromPractice,
+  ]);
 
   const displayedItemNumber =
     totalItems !== null ? Math.min(totalItems, currentItemIndex + 1) : currentItemIndex + 1;
@@ -318,17 +357,28 @@ export function AssessmentView({
             </div>
           )}
 
-          {/* 8 Response Alternatives Grid */}
+          {/* Response Alternatives Grid (8, 12, or 16 options depending on tier) */}
           <div className="mt-4 pt-4 border-t border-slate-100">
-            <div className="flex items-center justify-between mb-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <p className="text-xs font-medium text-slate-500">
-                Select the missing figure (keys 1–8) and confirm with Enter
+                {`Select the missing figure (${currentItem.options.length} options) · Right-click or ✕ to rule out`}
               </p>
-              {selectedOption !== null && !isReviewing && (
-                <span className="text-xs font-mono font-semibold text-blue-700">
-                  {`Option ${selectedOption + 1} selected`}
-                </span>
-              )}
+              <div className="flex items-center gap-3">
+                {struckOut.size > 0 && !isReviewing && (
+                  <button
+                    type="button"
+                    onClick={() => setStruckOut(new Set())}
+                    className="text-xs font-mono text-slate-500 hover:text-slate-900 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                  >
+                    {`Restore (${struckOut.size})`}
+                  </button>
+                )}
+                {selectedOption !== null && !isReviewing && (
+                  <span className="text-xs font-mono font-semibold text-blue-700">
+                    {`Option ${selectedOption + 1} selected`}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div
@@ -338,6 +388,7 @@ export function AssessmentView({
             >
               {currentItem.options.map((optCell, idx) => {
                 const isSelected = selectedOption === idx;
+                const isStruck = !isReviewing && struckOut.has(idx);
                 const isCorrectOpt = isReviewing && idx === currentItem.correctIndex;
                 const isWrongSelected =
                   isReviewing &&
@@ -352,40 +403,75 @@ export function AssessmentView({
                   stateClasses = 'border-rose-500 bg-rose-50/60 ring-2 ring-rose-500';
                 } else if (isSelected && !isReviewing) {
                   stateClasses = 'border-blue-700 bg-blue-50/40 ring-2 ring-blue-700';
+                } else if (isStruck) {
+                  stateClasses = 'border-slate-200 bg-slate-100/70 opacity-40';
                 }
 
                 return (
-                  <button
-                    key={idx}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    aria-label={`Option ${idx + 1}`}
-                    disabled={isReviewing}
-                    onClick={() => setSelectedOption(idx)}
-                    onDoubleClick={() => {
-                      if (!isReviewing) {
-                        const duration = Math.max(200, Date.now() - itemStartTime);
-                        onSubmitAnswer(idx, duration);
-                      }
-                    }}
-                    className={`relative h-[78px] sm:h-[94px] rounded-lg border p-1.5 sm:p-2 flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 ${stateClasses}`}
-                  >
-                    <span
-                      className={`absolute top-1 left-1.5 font-mono text-[11px] font-semibold tabular-nums ${
-                        isCorrectOpt
-                          ? 'text-emerald-700'
-                          : isWrongSelected
-                            ? 'text-rose-700'
-                            : isSelected
-                              ? 'text-blue-700'
-                              : 'text-slate-400'
-                      }`}
+                  <div key={idx} className="relative group">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      aria-label={`Option ${idx + 1}${isStruck ? ' (ruled out)' : ''}`}
+                      disabled={isReviewing}
+                      onClick={() => selectOption(idx)}
+                      onContextMenu={(e) => {
+                        if (!isReviewing) {
+                          e.preventDefault();
+                          toggleStrikeout(idx);
+                        }
+                      }}
+                      onDoubleClick={() => {
+                        if (!isReviewing && !isStruck) {
+                          const duration = Math.max(200, Date.now() - itemStartTime);
+                          onSubmitAnswer(idx, duration);
+                        }
+                      }}
+                      className={`relative w-full h-[78px] sm:h-[94px] rounded-lg border p-1.5 sm:p-2 flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-1 ${stateClasses}`}
                     >
-                      {idx + 1}
-                    </span>
-                    <MatrixCellSvg cell={optCell} className="w-[74%] h-[74%]" />
-                  </button>
+                      <span
+                        className={`absolute top-1 left-1.5 font-mono text-[11px] font-semibold tabular-nums ${
+                          isCorrectOpt
+                            ? 'text-emerald-700'
+                            : isWrongSelected
+                              ? 'text-rose-700'
+                              : isSelected
+                                ? 'text-blue-700'
+                                : isStruck
+                                  ? 'text-slate-400 line-through'
+                                  : 'text-slate-400'
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <MatrixCellSvg cell={optCell} className="w-[74%] h-[74%]" />
+                      {isStruck && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-2 top-1/2 h-0.5 -rotate-12 bg-slate-400/80 rounded-full"
+                        />
+                      )}
+                    </button>
+
+                    {!isReviewing && (
+                      <button
+                        type="button"
+                        onClick={() => toggleStrikeout(idx)}
+                        aria-label={
+                          isStruck ? `Restore option ${idx + 1}` : `Rule out option ${idx + 1}`
+                        }
+                        title={isStruck ? 'Restore option' : 'Rule out option'}
+                        className={`absolute top-1 right-1 z-10 w-5 h-5 rounded flex items-center justify-center text-xs transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                          isStruck
+                            ? 'opacity-100 bg-slate-200 text-slate-700 hover:bg-slate-300'
+                            : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-slate-400 hover:text-rose-700 hover:bg-rose-50'
+                        }`}
+                      >
+                        <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>

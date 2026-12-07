@@ -1425,8 +1425,8 @@ const TIER_GENERATORS: Record<number, (rng: () => number) => GeneratedRaw> = {
  * calibrated to targetDifficulty (IRT b parameter in [-2.2, +2.5]).
  * Guarantees:
  *  - Exactly 9 matrix cells (0..7 stimulus, 8 target)
- *  - Exactly 8 strictly unique response options
- *  - Correct answer placed uniformly at random among 0..7
+ *  - Strictly unique response options (8 for Tiers 1-5, 12 for Tiers 6-8, 16 for Tiers 9-10)
+ *  - Correct answer placed uniformly at random among options
  */
 export function generateMatrixItem(
   targetDifficulty: number,
@@ -1437,6 +1437,9 @@ export function generateMatrixItem(
   const gen = TIER_GENERATORS[tier] ?? genTier5;
   const raw = gen(rng);
 
+  const optionCount = tier >= 9 ? 16 : tier >= 6 ? 12 : 8;
+  const neededDistractors = optionCount - 1;
+
   const targetCell = raw.cells[8];
   const targetKey = serializeCell(targetCell);
 
@@ -1446,7 +1449,7 @@ export function generateMatrixItem(
   // Pull structured domain-authentic distractors first
   const candidates = raw.buildDistractors(rng);
   for (const cand of candidates) {
-    if (distractors.length >= 7) break;
+    if (distractors.length >= neededDistractors) break;
     const key = serializeCell(cand.cell);
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
@@ -1454,11 +1457,11 @@ export function generateMatrixItem(
     }
   }
 
-  // Fallback structured mutations if fewer than 7 unique distractors were found
+  // Fallback structured mutations if fewer than neededDistractors unique distractors were found
   let safety = 0;
-  while (distractors.length < 7 && safety < 200) {
+  while (distractors.length < neededDistractors && safety < 320) {
     safety++;
-    const severity: 1 | 2 = tier >= 6 && safety < 60 ? 1 : 2;
+    const severity: 1 | 2 = tier >= 6 && safety < 90 ? 1 : 2;
     const mutated = mutateCell(rng, targetCell, severity);
     const key = serializeCell(mutated);
     if (!seenKeys.has(key)) {
@@ -1467,10 +1470,10 @@ export function generateMatrixItem(
     }
   }
 
-  // Combine target + 7 distractors and shuffle cleanly
+  // Combine target + distractors and shuffle cleanly
   const combined = [
     { cell: cloneCell(targetCell), label: 'Correct', isTarget: true },
-    ...distractors.slice(0, 7).map((d) => ({ ...d, isTarget: false })),
+    ...distractors.slice(0, neededDistractors).map((d) => ({ ...d, isTarget: false })),
   ];
   const shuffled = shuffle(rng, combined);
   const correctIndex = shuffled.findIndex((x) => x.isTarget);
@@ -1488,7 +1491,7 @@ export function generateMatrixItem(
     tier,
     difficulty: calibratedB,
     discrimination: raw.discrimination,
-    guessing: 0.125,
+    guessing: Number((1 / optionCount).toFixed(4)),
     ruleFamily: raw.ruleFamily,
     ruleCount: raw.ruleCount,
     ruleSummary: raw.ruleSummary,

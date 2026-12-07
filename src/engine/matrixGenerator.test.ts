@@ -3,19 +3,28 @@ import test from 'node:test';
 import { applyLogicOp, generateMatrixItem, serializeCell } from './matrixGenerator';
 import { tierToBaseDifficulty } from './psychometrics';
 
-test('procedural matrix generator produces valid, unique 8-option items across all 10 tiers', () => {
+test('procedural matrix generator produces valid, unique options across all 10 tiers', () => {
   for (let tier = 1; tier <= 10; tier++) {
     const baseB = tierToBaseDifficulty(tier);
+    const expectedOptions = tier >= 9 ? 16 : tier >= 6 ? 12 : 8;
     for (let sample = 0; sample < 15; sample++) {
       const seed = tier * 10000 + sample * 7919 + 42;
       const item = generateMatrixItem(baseB, seed);
 
       assert.equal(item.tier, tier, `Expected tier ${tier}, got ${item.tier}`);
       assert.equal(item.cells.length, 9, `Tier ${tier} seed ${seed}: must have 9 cells`);
-      assert.equal(item.options.length, 8, `Tier ${tier} seed ${seed}: must have 8 options`);
+      assert.equal(
+        item.options.length,
+        expectedOptions,
+        `Tier ${tier} seed ${seed}: must have ${expectedOptions} options`
+      );
       assert.ok(
-        item.correctIndex >= 0 && item.correctIndex <= 7,
+        item.correctIndex >= 0 && item.correctIndex < expectedOptions,
         `Tier ${tier} seed ${seed}: correctIndex out of range`
+      );
+      assert.ok(
+        Math.abs(item.guessing - 1 / expectedOptions) < 0.001,
+        `Tier ${tier} seed ${seed}: guessing parameter ${item.guessing} should match 1/${expectedOptions}`
       );
       assert.ok(item.ruleSummary.length >= 1, `Tier ${tier} seed ${seed}: missing ruleSummary`);
 
@@ -28,12 +37,12 @@ test('procedural matrix generator produces valid, unique 8-option items across a
         `Tier ${tier} seed ${seed}: options[correctIndex] does not match cell 8`
       );
 
-      // Verify all 8 options are strictly visually unique (no duplicate distractors!)
+      // Verify all options are strictly visually unique (no duplicate distractors!)
       const uniqueKeys = new Set(item.options.map(serializeCell));
       assert.equal(
         uniqueKeys.size,
-        8,
-        `Tier ${tier} seed ${seed}: found duplicate options (${uniqueKeys.size}/8 unique)`
+        expectedOptions,
+        `Tier ${tier} seed ${seed}: found duplicate options (${uniqueKeys.size}/${expectedOptions} unique)`
       );
     }
   }
@@ -61,10 +70,11 @@ test('logic tiers generate mixed axes, operand orders, and expanded operators', 
   const summaries: string[] = [];
   for (const tier of [6, 8, 9, 10]) {
     const baseB = tierToBaseDifficulty(tier);
+    const expectedOptions = tier >= 9 ? 16 : 12;
     for (let sample = 0; sample < 40; sample++) {
       const item = generateMatrixItem(baseB, tier * 99991 + sample * 313);
       const uniqueKeys = new Set(item.options.map(serializeCell));
-      assert.equal(uniqueKeys.size, 8);
+      assert.equal(uniqueKeys.size, expectedOptions);
       assert.equal(serializeCell(item.options[item.correctIndex]), serializeCell(item.cells[8]));
       summaries.push(item.ruleSummary.join(' | '));
     }
