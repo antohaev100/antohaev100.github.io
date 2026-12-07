@@ -11,6 +11,7 @@ import {
   computeMedian,
   createInitialEstimate,
   estimateAbilityEAP,
+  iqToTheta,
   selectNextTargetDifficulty,
 } from './engine/psychometrics';
 import type {
@@ -47,15 +48,40 @@ function makeFreshSeed(salt: number): number {
   return (Date.now() ^ (salt * 2654435761)) >>> 0;
 }
 
+const MIN_CONFIDENCE_ITEMS = 6;
+const MAX_CONFIDENCE_ITEMS = 60;
+
+function shouldCompleteSession(
+  trialCount: number,
+  est: AbilityEstimate,
+  lengthMode: AssessmentLength,
+  targetSeIq: number
+): boolean {
+  if (typeof lengthMode === 'number') {
+    return trialCount >= lengthMode;
+  }
+  if (lengthMode === 'confidence') {
+    return (
+      (trialCount >= MIN_CONFIDENCE_ITEMS && est.se <= targetSeIq / 15) ||
+      trialCount >= MAX_CONFIDENCE_ITEMS
+    );
+  }
+  return false;
+}
+
 export default function App() {
   const [route, setRoute] = useState<AppRoute>('intro');
   const [selectedLength, setSelectedLength] = useState<AssessmentLength>(18);
   const [selectedMode, setSelectedMode] = useState<AssessmentMode>('standard');
+  const [startingIq, setStartingIq] = useState<number>(100);
+  const [targetSeIq, setTargetSeIq] = useState<number>(4);
 
   // Active assessment session state
   const [isActive, setIsActive] = useState<boolean>(false);
   const [sessionLength, setSessionLength] = useState<AssessmentLength>(18);
   const [sessionMode, setSessionMode] = useState<AssessmentMode>('standard');
+  const [sessionStartingTheta, setSessionStartingTheta] = useState<number>(0);
+  const [sessionTargetSeIq, setSessionTargetSeIq] = useState<number>(4);
   const [currentItem, setCurrentItem] = useState<MatrixItem | null>(null);
   const [trials, setTrials] = useState<TrialRecord[]>([]);
   const [estimate, setEstimate] = useState<AbilityEstimate>(() => createInitialEstimate());
@@ -66,15 +92,19 @@ export default function App() {
   const [history, setHistory] = useState<SavedSession[]>(() => loadSavedSessions());
 
   const startSession = useCallback(
-    (lengthOverride?: AssessmentLength, modeOverride?: AssessmentMode) => {
+    (lengthOverride?: AssessmentLength, modeOverride?: AssessmentMode, iqOverride?: number) => {
       const len = lengthOverride ?? selectedLength;
       const mode = modeOverride ?? selectedMode;
-      const initialEst = createInitialEstimate();
-      const firstTargetDifficulty = selectNextTargetDifficulty(initialEst.theta, []);
+      const startIq = Math.max(55, Math.min(160, Math.round(iqOverride ?? startingIq)));
+      const startTheta = iqToTheta(startIq);
+      const initialEst = createInitialEstimate(startIq);
+      const firstTargetDifficulty = selectNextTargetDifficulty(initialEst.theta, [], startTheta);
       const firstItem = generateMatrixItem(firstTargetDifficulty, makeFreshSeed(1));
 
       setSessionLength(len);
       setSessionMode(mode);
+      setSessionStartingTheta(startTheta);
+      setSessionTargetSeIq(targetSeIq);
       setEstimate(initialEst);
       setTrials([]);
       setLastIqDelta(null);
@@ -83,37 +113,53 @@ export default function App() {
       setIsActive(true);
       setRoute('assessment');
     },
-    [selectedLength, selectedMode]
+    [selectedLength, selectedMode, startingIq, targetSeIq]
   );
 
-  // Support ?autostart=1 (& optional ?mode=practice&length=12) for fast launch & verification
+  // Support ?autostart=1 (& optional ?mode=practice&length=12|unlimited|confidence&iq=130)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
       const modeParam = params.get('mode') === 'practice' ? 'practice' : 'standard';
-      const lenRaw = Number(params.get('length'));
+      const rawLen = params.get('length');
+      const lenRaw = Number(rawLen);
       const lenParam: AssessmentLength =
-        lenRaw === 12 || lenRaw === 18 || lenRaw === 24 ? lenRaw : 18;
+        rawLen === 'unlimited' || rawLen === 'confidence'
+          ? rawLen
+          : lenRaw === 12 || lenRaw === 18 || lenRaw === 24
+            ? lenRaw
+            : 18;
+      const iqRaw = Number(params.get('iq'));
+      const iqParam =
+        Number.isFinite(iqRaw) && iqRaw >= 55 && iqRaw <= 160 ? Math.round(iqRaw) : 100;
       setSelectedMode(modeParam);
       setSelectedLength(lenParam);
-      startSession(lenParam, modeParam);
+      setStartingIq(iqParam);
+      startSession(lenParam, modeParam, iqParam);
     }
     // Run once on initial mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const finalizeSession = useCallback(
-    (finalTrials: TrialRecord[], finalEst: AbilityEstimate, mode: AssessmentMode, total: number) => {
+    (
+      finalTrials: TrialRecord[],
+      finalEst: AbilityEstimate,
+      mode: AssessmentMode,
+      lengthMode: AssessmentLength
+    ) => {
       setIsActive(false);
       setPendingReviewTrial(null);
       setRoute('results');
 
       if (finalTrials.length > 0) {
+        const totalItemsCount =
+          typeof lengthMode === 'number' ? lengthMode : finalTrials.length;
         const record: SavedSession = {
           id: `sess-${Date.now().toString(36)}`,
           completedAt: new Date().toISOString(),
           mode,
-          totalItems: total,
+          totalItems: totalItemsCount,
           answeredItems: finalTrials.length,
           correctCount: finalTrials.filter((t) => t.isCorrect).length,
           finalEstimate: finalEst,
@@ -158,7 +204,7 @@ export default function App() {
         },
       ];
 
-      const nextEstimate = estimateAbilityEAP(observations);
+      const nextEstimate = estimateAbilityEAP(observations, sessionStartingTheta);
       const trialRecord: TrialRecord = {
         trialNumber: trials.length + 1,
         item: currentItem,
@@ -185,14 +231,19 @@ export default function App() {
       }
 
       // Standard adaptive mode: immediately complete or generate next calibrated item
-      if (nextTrials.length >= sessionLength) {
+      if (shouldCompleteSession(nextTrials.length, nextEstimate, sessionLength, sessionTargetSeIq)) {
         finalizeSession(nextTrials, nextEstimate, sessionMode, sessionLength);
         return;
       }
 
       const nextTargetB = selectNextTargetDifficulty(
         nextEstimate.theta,
-        nextTrials.map((t) => ({ isCorrect: t.isCorrect, difficulty: t.item.difficulty }))
+        nextTrials.map((t) => ({
+          isCorrect: t.isCorrect,
+          difficulty: t.item.difficulty,
+          responseTimeMs: t.responseTimeMs,
+        })),
+        sessionStartingTheta
       );
       const nextItem = generateMatrixItem(nextTargetB, makeFreshSeed(nextTrials.length + 1));
       setCurrentItem(nextItem);
@@ -204,6 +255,8 @@ export default function App() {
       estimate,
       sessionMode,
       sessionLength,
+      sessionStartingTheta,
+      sessionTargetSeIq,
       finalizeSession,
     ]
   );
@@ -211,19 +264,33 @@ export default function App() {
   const handleAdvanceFromPractice = useCallback(() => {
     if (!pendingReviewTrial) return;
 
-    if (trials.length >= sessionLength) {
+    if (shouldCompleteSession(trials.length, estimate, sessionLength, sessionTargetSeIq)) {
       finalizeSession(trials, estimate, sessionMode, sessionLength);
       return;
     }
 
     const nextTargetB = selectNextTargetDifficulty(
       estimate.theta,
-      trials.map((t) => ({ isCorrect: t.isCorrect, difficulty: t.item.difficulty }))
+      trials.map((t) => ({
+        isCorrect: t.isCorrect,
+        difficulty: t.item.difficulty,
+        responseTimeMs: t.responseTimeMs,
+      })),
+      sessionStartingTheta
     );
     const nextItem = generateMatrixItem(nextTargetB, makeFreshSeed(trials.length + 1));
     setPendingReviewTrial(null);
     setCurrentItem(nextItem);
-  }, [pendingReviewTrial, trials, sessionLength, estimate, sessionMode, finalizeSession]);
+  }, [
+    pendingReviewTrial,
+    trials,
+    sessionLength,
+    sessionTargetSeIq,
+    estimate,
+    sessionMode,
+    sessionStartingTheta,
+    finalizeSession,
+  ]);
 
   const handleFinishEarly = useCallback(() => {
     if (trials.length === 0) {
@@ -233,6 +300,15 @@ export default function App() {
     }
     finalizeSession(trials, estimate, sessionMode, sessionLength);
   }, [trials, estimate, sessionMode, sessionLength, finalizeSession]);
+
+  const handleExitAssessment = useCallback(() => {
+    setIsActive(false);
+    setPendingReviewTrial(null);
+    setCurrentItem(null);
+    setTrials([]);
+    setLastIqDelta(null);
+    setRoute('intro');
+  }, []);
 
   const handleDeleteSession = useCallback((id: string) => {
     setHistory((prev) => {
@@ -264,8 +340,12 @@ export default function App() {
           <IntroView
             selectedLength={selectedLength}
             selectedMode={selectedMode}
+            startingIq={startingIq}
+            targetSeIq={targetSeIq}
             onChangeLength={setSelectedLength}
             onChangeMode={setSelectedMode}
+            onChangeStartingIq={setStartingIq}
+            onChangeTargetSeIq={setTargetSeIq}
             onStart={() => startSession()}
             onOpenMethodology={() => setRoute('methodology')}
           />
@@ -274,7 +354,9 @@ export default function App() {
         {route === 'assessment' && currentItem && (
           <AssessmentView
             mode={sessionMode}
-            totalItems={sessionLength}
+            lengthMode={sessionLength}
+            totalItems={typeof sessionLength === 'number' ? sessionLength : null}
+            targetSeIq={sessionTargetSeIq}
             currentItemIndex={pendingReviewTrial ? trials.length - 1 : trials.length}
             currentItem={currentItem}
             estimate={estimate}
@@ -284,13 +366,14 @@ export default function App() {
             onSubmitAnswer={handleSubmitAnswer}
             onAdvanceFromPractice={handleAdvanceFromPractice}
             onFinishEarly={handleFinishEarly}
+            onExit={handleExitAssessment}
           />
         )}
 
         {route === 'results' && (
           <ResultsView
             mode={sessionMode}
-            totalPlannedItems={sessionLength}
+            totalPlannedItems={typeof sessionLength === 'number' ? sessionLength : trials.length}
             estimate={estimate}
             trials={trials}
             onStartNewAssessment={() => startSession()}

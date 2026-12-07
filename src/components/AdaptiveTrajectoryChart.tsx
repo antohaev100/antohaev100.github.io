@@ -11,7 +11,7 @@ export interface TrajectoryPoint {
 
 interface AdaptiveTrajectoryChartProps {
   points: TrajectoryPoint[];
-  totalPlannedItems: number;
+  totalPlannedItems?: number | null;
   currentTargetDifficulty?: number;
   height?: number;
 }
@@ -34,7 +34,7 @@ export function AdaptiveTrajectoryChart({
 
   const minIq = 65;
   const maxIq = 145;
-  const maxX = Math.max(totalPlannedItems, points.length + 1, 6);
+  const maxX = Math.max(totalPlannedItems ?? points.length + 2, points.length + 1, 6);
 
   const xForStep = (step: number) => padLeft + (step / maxX) * plotW;
   const yForIq = (val: number) => {
@@ -129,7 +129,8 @@ export function AdaptiveTrajectoryChart({
         )}
 
         {/* Active next target difficulty marker */}
-        {typeof currentTargetDifficulty === 'number' && points.length < totalPlannedItems && (
+        {typeof currentTargetDifficulty === 'number' &&
+          (totalPlannedItems == null || points.length < totalPlannedItems) && (
           <circle
             cx={xForStep(points.length + 1)}
             cy={yForIq(thetaToIq(currentTargetDifficulty))}
@@ -212,7 +213,7 @@ export function AdaptiveTrajectoryChart({
           textAnchor="middle"
           className="fill-slate-400 font-mono text-[9.5px]"
         >
-          {`Item ${points.length}/${totalPlannedItems}`}
+          {totalPlannedItems != null ? `Item ${points.length}/${totalPlannedItems}` : `Item ${points.length}`}
         </text>
         <text
           x={width - padRight}
@@ -220,7 +221,7 @@ export function AdaptiveTrajectoryChart({
           textAnchor="end"
           className="fill-slate-400 font-mono text-[9.5px]"
         >
-          {totalPlannedItems}
+          {totalPlannedItems ?? maxX}
         </text>
       </svg>
     </div>

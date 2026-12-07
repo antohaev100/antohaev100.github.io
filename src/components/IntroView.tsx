@@ -1,22 +1,37 @@
 import { useState } from 'react';
 import { ArrowRight, RefreshCw } from 'lucide-react';
 import { generateMatrixItem } from '../engine/matrixGenerator';
+import { iqToTheta, thetaToPercentile } from '../engine/psychometrics';
 import type { AssessmentLength, AssessmentMode, MatrixItem } from '../engine/types';
 import { MatrixCellSvg } from './MatrixCellSvg';
 
 interface IntroViewProps {
   selectedLength: AssessmentLength;
   selectedMode: AssessmentMode;
+  startingIq: number;
+  targetSeIq: number;
   onChangeLength: (len: AssessmentLength) => void;
   onChangeMode: (mode: AssessmentMode) => void;
+  onChangeStartingIq: (iq: number) => void;
+  onChangeTargetSeIq: (seIq: number) => void;
   onStart: () => void;
   onOpenMethodology: () => void;
 }
+
+const STARTING_IQ_PRESETS = [75, 100, 115, 130, 145];
 
 const LENGTH_OPTIONS: { value: AssessmentLength; label: string; detail: string }[] = [
   { value: 12, label: '12 Items', detail: 'Rapid (~5 min)' },
   { value: 18, label: '18 Items', detail: 'Standard (~8 min)' },
   { value: 24, label: '24 Items', detail: 'Extended (~12 min)' },
+  { value: 'confidence', label: 'Target SE', detail: 'Auto-stop on precision' },
+  { value: 'unlimited', label: 'Unlimited', detail: 'Stop anytime' },
+];
+
+const TARGET_SE_OPTIONS: { value: number; label: string; detail: string }[] = [
+  { value: 6, label: '±6 IQ', detail: 'Fast (~6–10 items)' },
+  { value: 4, label: '±4 IQ', detail: 'Balanced (~12–18)' },
+  { value: 3, label: '±3 IQ', detail: 'High (~20–30)' },
 ];
 
 const MODE_OPTIONS: { value: AssessmentMode; label: string; detail: string }[] = [
@@ -35,13 +50,41 @@ const MODE_OPTIONS: { value: AssessmentMode; label: string; detail: string }[] =
 export function IntroView({
   selectedLength,
   selectedMode,
+  startingIq,
+  targetSeIq,
   onChangeLength,
   onChangeMode,
+  onChangeStartingIq,
+  onChangeTargetSeIq,
   onStart,
   onOpenMethodology,
 }: IntroViewProps) {
   const [sampleSeed, setSampleSeed] = useState(50241);
   const [showSampleAnswer, setShowSampleAnswer] = useState(false);
+  const [iqInputValue, setIqInputValue] = useState(String(startingIq));
+
+  const clampIq = (val: number) => Math.max(55, Math.min(160, Math.round(val)));
+  const startingPercentile = thetaToPercentile(iqToTheta(startingIq));
+
+  const handlePresetIq = (iq: number) => {
+    setIqInputValue(String(iq));
+    onChangeStartingIq(iq);
+  };
+
+  const handleIqInputChange = (raw: string) => {
+    setIqInputValue(raw);
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 55 && parsed <= 160) {
+      onChangeStartingIq(Math.round(parsed));
+    }
+  };
+
+  const handleIqInputBlur = () => {
+    const parsed = Number(iqInputValue);
+    const next = Number.isFinite(parsed) && iqInputValue.trim() !== '' ? clampIq(parsed) : 100;
+    setIqInputValue(String(next));
+    onChangeStartingIq(next);
+  };
 
   const sampleItem: MatrixItem = generateMatrixItem(0.0, sampleSeed);
 
@@ -67,9 +110,9 @@ export function IntroView({
               Every 3×3 Raven-style matrix is generated procedurally from composable visuospatial rules
               inspired by <strong className="font-semibold text-slate-800">matRiks</strong> and the{' '}
               <strong className="font-semibold text-slate-800">Sandia Generated Matrix Test (SGMT)</strong>.
-              Each examinee begins at the <strong className="font-semibold text-slate-800">50th percentile (IQ 100)</strong>,
-              with real-time Item Response Theory dynamically adjusting difficulty and updating your score
-              after every response.
+              Each examinee begins at the <strong className="font-semibold text-slate-800">50th percentile (IQ 100)</strong> by
+              default—or a custom starting IQ—with real-time Item Response Theory dynamically adjusting
+              difficulty and updating your score after every response.
             </p>
           </div>
 
@@ -82,13 +125,13 @@ export function IntroView({
               <div
                 role="group"
                 aria-label="Assessment Length"
-                className="grid grid-cols-3 gap-2 p-1 bg-slate-100 rounded-lg border border-slate-200/80"
+                className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-1 bg-slate-100 rounded-lg border border-slate-200/80"
               >
                 {LENGTH_OPTIONS.map((opt) => {
                   const active = selectedLength === opt.value;
                   return (
                     <button
-                      key={opt.value}
+                      key={String(opt.value)}
                       type="button"
                       aria-pressed={active}
                       onClick={() => onChangeLength(opt.value)}
@@ -104,6 +147,39 @@ export function IntroView({
                   );
                 })}
               </div>
+
+              {selectedLength === 'confidence' && (
+                <div className="mt-2.5">
+                  <span className="block text-[11px] font-medium text-slate-500 mb-1.5">
+                    Target Precision (±SE in IQ points, min 6 items)
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Target Confidence Precision"
+                    className="grid grid-cols-3 gap-2 p-1 bg-slate-100 rounded-lg border border-slate-200/80"
+                  >
+                    {TARGET_SE_OPTIONS.map((opt) => {
+                      const active = targetSeIq === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onChangeTargetSeIq(opt.value)}
+                          className={`px-3 py-1.5 rounded-md text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                            active
+                              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
+                              : 'text-slate-600 hover:text-slate-900 border border-transparent'
+                          }`}
+                        >
+                          <span className="block text-xs font-mono font-semibold">{opt.label}</span>
+                          <span className="block text-[11px] text-slate-500 truncate">{opt.detail}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div>
@@ -136,6 +212,50 @@ export function IntroView({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label htmlFor="starting-iq-input" className="block text-xs font-semibold text-slate-700">
+                  Starting IQ Estimate
+                </label>
+                <span className="text-xs font-mono text-slate-500">
+                  {startingPercentile.toFixed(1)}th percentile
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id="starting-iq-input"
+                  type="number"
+                  min={55}
+                  max={160}
+                  step={1}
+                  value={iqInputValue}
+                  onChange={(e) => handleIqInputChange(e.target.value)}
+                  onBlur={handleIqInputBlur}
+                  className="w-24 px-3 py-1.5 text-sm font-mono font-semibold text-slate-900 bg-white border border-slate-200 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                />
+                <div role="group" aria-label="Starting IQ Presets" className="flex flex-wrap gap-1.5">
+                  {STARTING_IQ_PRESETS.map((preset) => {
+                    const active = startingIq === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handlePresetIq(preset)}
+                        className={`px-2.5 py-1.5 rounded-md text-xs font-mono font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                          active
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                        }`}
+                      >
+                        {preset === 100 ? '100 (Default)' : preset}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

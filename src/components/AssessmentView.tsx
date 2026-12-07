@@ -3,6 +3,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, Check, Flag, Minus, X } from 
 import { formatOrdinal } from '../engine/psychometrics';
 import type {
   AbilityEstimate,
+  AssessmentLength,
   AssessmentMode,
   MatrixItem,
   TrialRecord,
@@ -13,7 +14,9 @@ import { NormalCurveChart } from './NormalCurveChart';
 
 interface AssessmentViewProps {
   mode: AssessmentMode;
-  totalItems: number;
+  lengthMode: AssessmentLength;
+  totalItems: number | null;
+  targetSeIq: number;
   currentItemIndex: number; // 0-based
   currentItem: MatrixItem;
   estimate: AbilityEstimate;
@@ -23,6 +26,7 @@ interface AssessmentViewProps {
   onSubmitAnswer: (selectedIndex: number, elapsedMs: number) => void;
   onAdvanceFromPractice: () => void;
   onFinishEarly: () => void;
+  onExit: () => void;
 }
 
 function formatDuration(ms: number): string {
@@ -34,7 +38,9 @@ function formatDuration(ms: number): string {
 
 export function AssessmentView({
   mode,
+  lengthMode,
   totalItems,
+  targetSeIq,
   currentItemIndex,
   currentItem,
   estimate,
@@ -44,6 +50,7 @@ export function AssessmentView({
   onSubmitAnswer,
   onAdvanceFromPractice,
   onFinishEarly,
+  onExit,
 }: AssessmentViewProps) {
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [itemStartTime, setItemStartTime] = useState<number>(() => Date.now());
@@ -99,9 +106,22 @@ export function AssessmentView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedOption, pendingReviewTrial, itemStartTime, onSubmitAnswer, onAdvanceFromPractice]);
 
-  const displayedItemNumber = Math.min(totalItems, currentItemIndex + 1);
-  const progressPct = Math.round((trials.length / totalItems) * 100);
+  const displayedItemNumber =
+    totalItems !== null ? Math.min(totalItems, currentItemIndex + 1) : currentItemIndex + 1;
+  const seIqPoints = Math.round(estimate.se * 15);
+  const progressPct =
+    totalItems !== null
+      ? Math.round((trials.length / totalItems) * 100)
+      : lengthMode === 'confidence'
+        ? Math.max(0, Math.min(100, Math.round(((15 - seIqPoints) / Math.max(1, 15 - targetSeIq)) * 100)))
+        : Math.min(100, Math.max(4, trials.length * 4));
   const isReviewing = Boolean(pendingReviewTrial);
+  const isPracticeFinalReady =
+    totalItems !== null
+      ? trials.length >= totalItems
+      : lengthMode === 'confidence'
+        ? (trials.length >= 6 && estimate.se <= targetSeIq / 15) || trials.length >= 60
+        : false;
 
   // Determine what renders inside the bottom-right (?) cell of the 3x3 matrix
   const previewCell = isReviewing
@@ -118,8 +138,6 @@ export function AssessmentView({
     isCorrect: t.isCorrect,
   }));
 
-  const seIqPoints = Math.round(estimate.se * 15);
-
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -132,7 +150,11 @@ export function AssessmentView({
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-slate-600">
               <span className="font-semibold text-slate-900 font-mono tabular-nums">
-                {`Item ${displayedItemNumber} / ${totalItems}`}
+                {totalItems !== null
+                  ? `Item ${displayedItemNumber} / ${totalItems}`
+                  : lengthMode === 'confidence'
+                    ? `Item ${displayedItemNumber} · Target ±${targetSeIq} IQ`
+                    : `Item ${displayedItemNumber} · Unlimited`}
               </span>
               <span aria-hidden="true" className="text-slate-300">
                 ·
@@ -169,6 +191,14 @@ export function AssessmentView({
                   Finish &amp; Report
                 </button>
               )}
+              <button
+                type="button"
+                onClick={onExit}
+                className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-rose-700 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded px-1.5 py-1"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                Exit
+              </button>
             </div>
           </div>
 
@@ -176,9 +206,9 @@ export function AssessmentView({
           <div
             className="w-full h-1 bg-slate-100 rounded-full overflow-hidden mb-4"
             role="progressbar"
-            aria-valuenow={trials.length}
+            aria-valuenow={totalItems !== null ? trials.length : progressPct}
             aria-valuemin={0}
-            aria-valuemax={totalItems}
+            aria-valuemax={totalItems ?? 100}
             aria-label="Assessment completion progress"
           >
             <div
@@ -378,7 +408,7 @@ export function AssessmentView({
                 }`}
               >
                 {isReviewing
-                  ? trials.length >= totalItems
+                  ? isPracticeFinalReady
                     ? 'View Final Report'
                     : 'Next Matrix'
                   : 'Confirm Answer'}
