@@ -8,6 +8,9 @@ export type AppRoute =
   | 'spatial_intro'
   | 'spatial_assessment'
   | 'spatial_results'
+  | 'wm_intro'
+  | 'wm_assessment'
+  | 'wm_results'
   | 'methodology'
   | 'history'
   | 'privacy';
@@ -29,11 +32,6 @@ export function TopBar({
 }: TopBarProps) {
   const navItems: { id: AppRoute; label: string; isActive: boolean }[] = [
     {
-      id: 'home',
-      label: 'Home',
-      isActive: activeRoute === 'home',
-    },
-    {
       id: isAssessmentActive && activeBattery === 'matrix' ? 'matrix_assessment' : 'matrix_intro',
       label: 'Matrices',
       isActive:
@@ -48,6 +46,14 @@ export function TopBar({
         activeRoute === 'spatial_intro' ||
         activeRoute === 'spatial_assessment' ||
         activeRoute === 'spatial_results',
+    },
+    {
+      id: isAssessmentActive && activeBattery === 'wm' ? 'wm_assessment' : 'wm_intro',
+      label: 'Memory',
+      isActive:
+        activeRoute === 'wm_intro' ||
+        activeRoute === 'wm_assessment' ||
+        activeRoute === 'wm_results',
     },
     {
       id: 'methodology',
@@ -65,32 +71,34 @@ export function TopBar({
     ? 'Restart Test'
     : activeRoute === 'spatial_intro' || activeRoute === 'spatial_results'
       ? 'Begin Spatial'
-      : 'Begin Assessment';
+      : activeRoute === 'wm_intro' || activeRoute === 'wm_results'
+        ? 'Begin Memory'
+        : 'Begin Assessment';
   const ctaMobile = isAssessmentActive ? 'Restart' : 'Begin';
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
       <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-8">
-        {/* Zone 1: Single-element brand wordmark */}
+        {/* Zone 1: Single-element brand wordmark (navigates Home) */}
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+          className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
         >
           {__APP_NAME__}
         </button>
 
-        {/* Zone 2: Clean single-line text navigation */}
+        {/* Zone 2: Clean 5-link single-line text navigation */}
         <nav
           aria-label="Primary"
-          className="flex items-center gap-2.5 sm:gap-6 text-[11px] sm:text-sm font-medium min-w-0"
+          className="flex items-center gap-2 sm:gap-6 text-[11px] sm:text-sm font-medium min-w-0"
         >
           {navItems.map((item) => (
             <button
               key={item.label}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`${item.id === 'home' ? 'hidden sm:inline-flex' : 'inline-flex'} whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm ${
+              className={`inline-flex whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm ${
                 item.isActive
                   ? 'text-slate-900 border-blue-700'
                   : 'text-slate-500 border-transparent hover:text-slate-900'

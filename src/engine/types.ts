@@ -115,7 +115,7 @@ export interface AbilityEstimate {
   classification: string;
 }
 
-export type AssessmentBattery = 'matrix' | 'spatial';
+export type AssessmentBattery = 'matrix' | 'spatial' | 'wm';
 
 export type AssessmentMode = 'standard' | 'practice';
 
@@ -291,6 +291,153 @@ export interface SpatialTrialRecord {
   percentileAfter: number;
 }
 
+// =========================================================================
+// Working Memory Capacity (Gwm) Types
+// =========================================================================
+
+export type WmTaskType =
+  | 'operation_span'
+  | 'symmetry_span'
+  | 'n_back'
+  | 'memory_updating'
+  | 'spatial_span';
+
+export type WmTaskFilter = 'all' | WmTaskType;
+
+export type WmSubfactor = 'CS' | 'CU' | 'SS';
+
+// 1A. Operation Span (OSpan)
+export interface OperationSpanStep {
+  equation: string; // e.g. "(7 × 4) − 5 = 23"
+  trueResult: number;
+  displayedResult: number;
+  isEquationCorrect: boolean;
+  token: string; // Consonant excluding vowels
+}
+
+export interface OperationSpanStimulus {
+  kind: 'operation_span';
+  setSize: number; // k in [2, 7]
+  steps: OperationSpanStep[];
+  recallPool: string[]; // 12 consonants containing all target tokens + lures
+}
+
+// 1B. Symmetry Span (SymSpan)
+export interface SymmetrySpanStep {
+  grid: boolean[][]; // 8x8 black/white pixel grid
+  isSymmetric: boolean;
+  flippedCells: [number, number][]; // 2..3 cells inverted on right half for false trials
+  targetCell: [number, number]; // [row, col] on 4x4 grid
+}
+
+export interface SymmetrySpanStimulus {
+  kind: 'symmetry_span';
+  setSize: number; // k in [2, 6]
+  gridSize: number; // 4
+  steps: SymmetrySpanStep[];
+}
+
+// 2A. Continuous N-Back with (N-1)/(N+1) Lures
+export interface NBackStep {
+  index: number;
+  letter: string;
+  isTarget: boolean; // matches step i - n
+  lureType: 'none' | 'n_minus_1' | 'n_plus_1';
+}
+
+export interface NBackStimulus {
+  kind: 'n_back';
+  n: number; // 1..4
+  sequenceLength: number; // L
+  targetCount: number;
+  lureCount: number;
+  stepDurationMs: number; // pacing window per stimulus
+  steps: NBackStep[];
+}
+
+// 2B. Oberauer Memory Updating (MU)
+export interface MemoryUpdatingOp {
+  boxIndex: number;
+  delta: number; // non-zero signed integer, e.g. +3, -4
+  valueAfter: number; // strictly in [1, 9]
+}
+
+export interface MemoryUpdatingStimulus {
+  kind: 'memory_updating';
+  boxCount: number; // 2..5
+  initialValues: number[]; // each in [1, 9]
+  operations: MemoryUpdatingOp[];
+  finalValues: number[]; // ground-truth final integer states in [1, 9]
+  stepDurationMs: number;
+}
+
+// 3. Spatial Span / Corsi Path Updating
+export interface CorsiBlock {
+  id: number;
+  x: number; // normalized [0, 1]
+  y: number; // normalized [0, 1]
+}
+
+export interface SpatialSpanStimulus {
+  kind: 'spatial_span';
+  blocks: CorsiBlock[]; // 9 non-overlapping blocks
+  sequence: number[]; // indices into blocks (presentation order)
+  expectedOrder: number[]; // forward or reversed sequence
+  direction: 'forward' | 'backward';
+  minStepDistance: number;
+  crossingCount: number;
+  stepDurationMs: number;
+}
+
+export type WmStimulus =
+  | OperationSpanStimulus
+  | SymmetrySpanStimulus
+  | NBackStimulus
+  | MemoryUpdatingStimulus
+  | SpatialSpanStimulus;
+
+export interface WmItem {
+  id: string;
+  seed: number;
+  tier: number; // 0..11
+  difficulty: number; // IRT b (-2.55 to +2.85)
+  discrimination: number; // IRT a
+  guessing: number; // IRT c
+  taskType: WmTaskType;
+  subfactor: WmSubfactor;
+  prompt: string;
+  specificationSummary: string[];
+  stimulus: WmStimulus;
+}
+
+export interface WmResponseSummary {
+  isCorrect: boolean; // Binary IRT outcome for 3PL EAP
+  pcuScore: number; // Partial-Credit Unit score in [0, 1]
+  auScore: number; // Absolute Unit score (0 or 1)
+  processingAccuracy: number | null; // Secondary verification accuracy in [0, 1] for Complex Spans
+  speedErrors: number; // Count of secondary verification timeouts
+  lureRejections?: number; // N-back lures correctly rejected
+  lureTotal?: number; // N-back total lures
+  processingRtsMs: number[]; // Observed secondary verification RTs for adaptive timeout update
+  expectedLabel: string; // Human-readable ground truth for audit
+  recalledLabel: string; // Human-readable user response for audit
+  detailNote: string; // Diagnostic summary line
+}
+
+export interface WmTrialRecord {
+  trialNumber: number;
+  item: WmItem;
+  response: WmResponseSummary;
+  isCorrect: boolean;
+  responseTimeMs: number;
+  thetaBefore: number;
+  thetaAfter: number;
+  seAfter: number;
+  iqBefore: number;
+  iqAfter: number;
+  percentileAfter: number;
+}
+
 export interface SavedSession {
   id: string;
   completedAt: string;
@@ -306,7 +453,7 @@ export interface SavedSession {
     trialNumber: number;
     tier: number;
     difficulty: number;
-    ruleFamily: RuleFamily | SpatialTaskType;
+    ruleFamily: RuleFamily | SpatialTaskType | WmTaskType;
     isCorrect: boolean;
     iqAfter: number;
     responseTimeMs: number;

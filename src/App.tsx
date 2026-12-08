@@ -11,8 +11,12 @@ import { SpatialAssessmentView } from './components/SpatialAssessmentView';
 import { SpatialIntroView } from './components/SpatialIntroView';
 import { SpatialResultsView } from './components/SpatialResultsView';
 import { TopBar, type AppRoute } from './components/TopBar';
+import { WmAssessmentView } from './components/WmAssessmentView';
+import { WmIntroView } from './components/WmIntroView';
+import { WmResultsView } from './components/WmResultsView';
 import { generateMatrixItem, serializeCell } from './engine/matrixGenerator';
 import {
+  computeAdaptiveTimeoutMs,
   computeMedian,
   createInitialEstimate,
   estimateAbilityEAP,
@@ -20,6 +24,7 @@ import {
   selectNextTargetDifficulty,
 } from './engine/psychometrics';
 import { generateSpatialItem, selectSpatialTaskForTrial } from './engine/spatialGenerator';
+import { generateWmItem, selectWmTaskForTrial } from './engine/wmGenerator';
 import type {
   AbilityEstimate,
   AssessmentBattery,
@@ -33,6 +38,10 @@ import type {
   SpatialTaskFilter,
   SpatialTrialRecord,
   TrialRecord,
+  WmItem,
+  WmResponseSummary,
+  WmTaskFilter,
+  WmTrialRecord,
 } from './engine/types';
 
 const STORAGE_KEY = 'matricat_history_v1';
@@ -91,6 +100,7 @@ export default function App() {
   const [selectedMode, setSelectedMode] = useState<AssessmentMode>('standard');
   const [responseFormat, setResponseFormat] = useState<ResponseFormat>('choices');
   const [spatialTaskFilter, setSpatialTaskFilter] = useState<SpatialTaskFilter>('all');
+  const [wmTaskFilter, setWmTaskFilter] = useState<WmTaskFilter>('all');
   const [hideTelemetry, setHideTelemetry] = useState<boolean>(false);
   const [startingIq, setStartingIq] = useState<number>(100);
   const [targetSeIq, setTargetSeIq] = useState<number>(4);
@@ -101,6 +111,7 @@ export default function App() {
   const [sessionMode, setSessionMode] = useState<AssessmentMode>('standard');
   const [sessionFormat, setSessionFormat] = useState<ResponseFormat>('choices');
   const [sessionSpatialFilter, setSessionSpatialFilter] = useState<SpatialTaskFilter>('all');
+  const [sessionWmFilter, setSessionWmFilter] = useState<WmTaskFilter>('all');
   const [sessionSeedBase, setSessionSeedBase] = useState<number>(1);
   const [sessionHideTelemetry, setSessionHideTelemetry] = useState<boolean>(false);
   const [sessionStartingTheta, setSessionStartingTheta] = useState<number>(0);
@@ -118,7 +129,13 @@ export default function App() {
   const [spatialTrials, setSpatialTrials] = useState<SpatialTrialRecord[]>([]);
   const [pendingSpatialReview, setPendingSpatialReview] = useState<SpatialTrialRecord | null>(null);
 
-  // Completed history across both batteries
+  // Working Memory (Gwm) session items, trials & adaptive processing RTs
+  const [currentWmItem, setCurrentWmItem] = useState<WmItem | null>(null);
+  const [wmTrials, setWmTrials] = useState<WmTrialRecord[]>([]);
+  const [wmObservedRts, setWmObservedRts] = useState<number[]>([]);
+  const [pendingWmReview, setPendingWmReview] = useState<WmTrialRecord | null>(null);
+
+  // Completed history across all three batteries
   const [history, setHistory] = useState<SavedSession[]>(() => loadSavedSessions());
 
   // Always reset scroll position when navigating between views
@@ -155,11 +172,15 @@ export default function App() {
       setEstimate(initialEst);
       setMatrixTrials([]);
       setSpatialTrials([]);
+      setWmTrials([]);
+      setWmObservedRts([]);
       setLastIqDelta(null);
       setPendingMatrixReview(null);
       setPendingSpatialReview(null);
+      setPendingWmReview(null);
       setCurrentMatrixItem(firstItem);
       setCurrentSpatialItem(null);
+      setCurrentWmItem(null);
       setIsActive(true);
       setRoute('matrix_assessment');
     },
@@ -198,22 +219,79 @@ export default function App() {
       setEstimate(initialEst);
       setSpatialTrials([]);
       setMatrixTrials([]);
+      setWmTrials([]);
+      setWmObservedRts([]);
       setLastIqDelta(null);
       setPendingSpatialReview(null);
       setPendingMatrixReview(null);
+      setPendingWmReview(null);
       setCurrentSpatialItem(firstItem);
       setCurrentMatrixItem(null);
+      setCurrentWmItem(null);
       setIsActive(true);
       setRoute('spatial_assessment');
     },
     [selectedLength, selectedMode, spatialTaskFilter, hideTelemetry, startingIq, targetSeIq]
   );
 
-  // Support ?autostart=1 (& optional ?battery=gv|matrix&mode=practice&length=12|unlimited|confidence&iq=130&format=builder&task=mental_rotation|paper_folding|cube_net|visual_puzzle)
+  // =========================================================================
+  // Start Working Memory (Gwm) Session
+  // =========================================================================
+  const startWmSession = useCallback(
+    (
+      lengthOverride?: AssessmentLength,
+      modeOverride?: AssessmentMode,
+      iqOverride?: number,
+      filterOverride?: WmTaskFilter
+    ) => {
+      const len = lengthOverride ?? selectedLength;
+      const mode = modeOverride ?? selectedMode;
+      const filter = filterOverride ?? wmTaskFilter;
+      const startIq = Math.max(55, Math.min(160, Math.round(iqOverride ?? startingIq)));
+      const startTheta = iqToTheta(startIq);
+      const initialEst = createInitialEstimate(startIq);
+      const firstTargetDifficulty = selectNextTargetDifficulty(initialEst.theta, [], startTheta);
+      const baseSeed = makeFreshSeed(73);
+      const firstTask = selectWmTaskForTrial(0, filter, baseSeed);
+      const firstItem = generateWmItem(firstTargetDifficulty, baseSeed, firstTask);
+
+      setActiveBattery('wm');
+      setSessionLength(len);
+      setSessionMode(mode);
+      setSessionWmFilter(filter);
+      setSessionSeedBase(baseSeed);
+      setSessionHideTelemetry(mode === 'standard' ? hideTelemetry : false);
+      setSessionStartingTheta(startTheta);
+      setSessionTargetSeIq(targetSeIq);
+      setEstimate(initialEst);
+      setWmTrials([]);
+      setWmObservedRts([]);
+      setMatrixTrials([]);
+      setSpatialTrials([]);
+      setLastIqDelta(null);
+      setPendingWmReview(null);
+      setPendingMatrixReview(null);
+      setPendingSpatialReview(null);
+      setCurrentWmItem(firstItem);
+      setCurrentMatrixItem(null);
+      setCurrentSpatialItem(null);
+      setIsActive(true);
+      setRoute('wm_assessment');
+    },
+    [selectedLength, selectedMode, wmTaskFilter, hideTelemetry, startingIq, targetSeIq]
+  );
+
+  // Support ?autostart=1 (& optional ?battery=gwm|wm|gv|spatial|matrix&mode=practice&length=...&iq=...&task=...)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
-      const batteryParam = params.get('battery') === 'gv' || params.get('battery') === 'spatial' ? 'spatial' : 'matrix';
+      const rawBat = params.get('battery');
+      const batteryParam: AssessmentBattery =
+        rawBat === 'gwm' || rawBat === 'wm'
+          ? 'wm'
+          : rawBat === 'gv' || rawBat === 'spatial'
+            ? 'spatial'
+            : 'matrix';
       const modeParam = params.get('mode') === 'practice' ? 'practice' : 'standard';
       const fmtParam: ResponseFormat = params.get('format') === 'builder' ? 'builder' : 'choices';
       const rawLen = params.get('length');
@@ -228,11 +306,19 @@ export default function App() {
       const iqParam =
         Number.isFinite(iqRaw) && iqRaw >= 55 && iqRaw <= 160 ? Math.round(iqRaw) : 100;
       const rawTask = params.get('task');
-      const taskParam: SpatialTaskFilter =
+      const spatialTaskParam: SpatialTaskFilter =
         rawTask === 'mental_rotation' ||
         rawTask === 'paper_folding' ||
         rawTask === 'cube_net' ||
         rawTask === 'visual_puzzle'
+          ? rawTask
+          : 'all';
+      const wmTaskParam: WmTaskFilter =
+        rawTask === 'operation_span' ||
+        rawTask === 'symmetry_span' ||
+        rawTask === 'n_back' ||
+        rawTask === 'memory_updating' ||
+        rawTask === 'spatial_span'
           ? rawTask
           : 'all';
 
@@ -240,10 +326,13 @@ export default function App() {
       setResponseFormat(fmtParam);
       setSelectedLength(lenParam);
       setStartingIq(iqParam);
-      setSpatialTaskFilter(taskParam);
+      setSpatialTaskFilter(spatialTaskParam);
+      setWmTaskFilter(wmTaskParam);
 
-      if (batteryParam === 'spatial') {
-        startSpatialSession(lenParam, modeParam, iqParam, taskParam);
+      if (batteryParam === 'wm') {
+        startWmSession(lenParam, modeParam, iqParam, wmTaskParam);
+      } else if (batteryParam === 'spatial') {
+        startSpatialSession(lenParam, modeParam, iqParam, spatialTaskParam);
       } else {
         startMatrixSession(lenParam, modeParam, iqParam, fmtParam);
       }
@@ -322,6 +411,53 @@ export default function App() {
           id: `gv-${Date.now().toString(36)}`,
           completedAt: new Date().toISOString(),
           battery: 'spatial',
+          mode,
+          totalItems: totalItemsCount,
+          answeredItems: finalTrials.length,
+          correctCount: finalTrials.filter((t) => t.isCorrect).length,
+          finalEstimate: finalEst,
+          medianTimeMs: computeMedian(finalTrials.map((t) => t.responseTimeMs)),
+          trials: finalTrials.map((t) => ({
+            trialNumber: t.trialNumber,
+            tier: t.item.tier,
+            difficulty: t.item.difficulty,
+            ruleFamily: t.item.taskType,
+            isCorrect: t.isCorrect,
+            iqAfter: t.iqAfter,
+            responseTimeMs: t.responseTimeMs,
+          })),
+        };
+        setHistory((prev) => {
+          const next = [record, ...prev];
+          persistSessions(next);
+          return next;
+        });
+      }
+    },
+    []
+  );
+
+  // =========================================================================
+  // Finalize Working Memory (Gwm) Session
+  // =========================================================================
+  const finalizeWmSession = useCallback(
+    (
+      finalTrials: WmTrialRecord[],
+      finalEst: AbilityEstimate,
+      mode: AssessmentMode,
+      lengthMode: AssessmentLength
+    ) => {
+      setIsActive(false);
+      setPendingWmReview(null);
+      setRoute('wm_results');
+
+      if (finalTrials.length > 0) {
+        const totalItemsCount =
+          typeof lengthMode === 'number' ? lengthMode : finalTrials.length;
+        const record: SavedSession = {
+          id: `gwm-${Date.now().toString(36)}`,
+          completedAt: new Date().toISOString(),
+          battery: 'wm',
           mode,
           totalItems: totalItemsCount,
           answeredItems: finalTrials.length,
@@ -609,6 +745,132 @@ export default function App() {
   ]);
 
   // =========================================================================
+  // Working Memory (Gwm) Trial Handlers
+  // =========================================================================
+  const handleSubmitWmTrial = useCallback(
+    (response: WmResponseSummary, elapsedMs: number) => {
+      if (!currentWmItem || pendingWmReview) return;
+
+      if (response.processingRtsMs.length > 0) {
+        setWmObservedRts((prev) => [...prev, ...response.processingRtsMs].slice(-40));
+      }
+
+      const observations = [
+        ...wmTrials.map((t) => ({
+          a: t.item.discrimination,
+          b: t.item.difficulty,
+          c: t.item.guessing,
+          isCorrect: t.isCorrect,
+        })),
+        {
+          a: currentWmItem.discrimination,
+          b: currentWmItem.difficulty,
+          c: currentWmItem.guessing,
+          isCorrect: response.isCorrect,
+        },
+      ];
+
+      const nextEstimate = estimateAbilityEAP(observations, sessionStartingTheta);
+      const trialRecord: WmTrialRecord = {
+        trialNumber: wmTrials.length + 1,
+        item: currentWmItem,
+        response,
+        isCorrect: response.isCorrect,
+        responseTimeMs: elapsedMs,
+        thetaBefore: estimate.theta,
+        thetaAfter: nextEstimate.theta,
+        seAfter: nextEstimate.se,
+        iqBefore: estimate.iq,
+        iqAfter: nextEstimate.iq,
+        percentileAfter: nextEstimate.percentile,
+      };
+
+      const nextTrials = [...wmTrials, trialRecord];
+      setWmTrials(nextTrials);
+      setEstimate(nextEstimate);
+      setLastIqDelta(nextEstimate.iq - estimate.iq);
+
+      if (sessionMode === 'practice') {
+        setPendingWmReview(trialRecord);
+        return;
+      }
+
+      if (shouldCompleteSession(nextTrials.length, nextEstimate, sessionLength, sessionTargetSeIq)) {
+        finalizeWmSession(nextTrials, nextEstimate, sessionMode, sessionLength);
+        return;
+      }
+
+      const nextTargetB = selectNextTargetDifficulty(
+        nextEstimate.theta,
+        nextTrials.map((t) => ({
+          isCorrect: t.isCorrect,
+          difficulty: t.item.difficulty,
+          responseTimeMs: t.responseTimeMs,
+        })),
+        sessionStartingTheta
+      );
+      const nextTask = selectWmTaskForTrial(
+        nextTrials.length,
+        sessionWmFilter,
+        sessionSeedBase
+      );
+      const nextItem = generateWmItem(
+        nextTargetB,
+        makeFreshSeed(nextTrials.length + 89),
+        nextTask
+      );
+      setCurrentWmItem(nextItem);
+    },
+    [
+      currentWmItem,
+      pendingWmReview,
+      wmTrials,
+      estimate,
+      sessionMode,
+      sessionLength,
+      sessionStartingTheta,
+      sessionTargetSeIq,
+      sessionWmFilter,
+      sessionSeedBase,
+      finalizeWmSession,
+    ]
+  );
+
+  const handleAdvanceWmPractice = useCallback(() => {
+    if (!pendingWmReview) return;
+
+    if (shouldCompleteSession(wmTrials.length, estimate, sessionLength, sessionTargetSeIq)) {
+      finalizeWmSession(wmTrials, estimate, sessionMode, sessionLength);
+      return;
+    }
+
+    const nextTargetB = selectNextTargetDifficulty(
+      estimate.theta,
+      wmTrials.map((t) => ({
+        isCorrect: t.isCorrect,
+        difficulty: t.item.difficulty,
+        responseTimeMs: t.responseTimeMs,
+      })),
+      sessionStartingTheta
+    );
+    const nextTask = selectWmTaskForTrial(wmTrials.length, sessionWmFilter, sessionSeedBase);
+    const nextItem = generateWmItem(nextTargetB, makeFreshSeed(wmTrials.length + 89), nextTask);
+    setPendingWmReview(null);
+    setCurrentWmItem(nextItem);
+  }, [
+    pendingWmReview,
+    wmTrials,
+    sessionLength,
+    sessionTargetSeIq,
+    estimate,
+    sessionMode,
+    sessionStartingTheta,
+    sessionWmFilter,
+    sessionSeedBase,
+    finalizeWmSession,
+  ]);
+
+  // =========================================================================
   // Early Finish / Exit / History Handlers
   // =========================================================================
   const handleFinishMatrixEarly = useCallback(() => {
@@ -629,16 +891,32 @@ export default function App() {
     finalizeSpatialSession(spatialTrials, estimate, sessionMode, sessionLength);
   }, [spatialTrials, estimate, sessionMode, sessionLength, finalizeSpatialSession]);
 
+  const handleFinishWmEarly = useCallback(() => {
+    if (wmTrials.length === 0) {
+      setIsActive(false);
+      setRoute('wm_intro');
+      return;
+    }
+    finalizeWmSession(wmTrials, estimate, sessionMode, sessionLength);
+  }, [wmTrials, estimate, sessionMode, sessionLength, finalizeWmSession]);
+
   const handleExitAssessment = useCallback(() => {
     const returnRoute: AppRoute =
-      activeBattery === 'spatial' ? 'spatial_intro' : 'matrix_intro';
+      activeBattery === 'spatial'
+        ? 'spatial_intro'
+        : activeBattery === 'wm'
+          ? 'wm_intro'
+          : 'matrix_intro';
     setIsActive(false);
     setPendingMatrixReview(null);
     setPendingSpatialReview(null);
+    setPendingWmReview(null);
     setCurrentMatrixItem(null);
     setCurrentSpatialItem(null);
+    setCurrentWmItem(null);
     setMatrixTrials([]);
     setSpatialTrials([]);
+    setWmTrials([]);
     setLastIqDelta(null);
     setRoute(returnRoute);
   }, [activeBattery]);
@@ -671,6 +949,13 @@ export default function App() {
 
   const handleTopBarPrimaryAction = useCallback(() => {
     if (
+      route === 'wm_intro' ||
+      route === 'wm_assessment' ||
+      route === 'wm_results' ||
+      (isActive && activeBattery === 'wm')
+    ) {
+      startWmSession();
+    } else if (
       route === 'spatial_intro' ||
       route === 'spatial_assessment' ||
       route === 'spatial_results' ||
@@ -680,10 +965,11 @@ export default function App() {
     } else {
       startMatrixSession();
     }
-  }, [route, isActive, activeBattery, startMatrixSession, startSpatialSession]);
+  }, [route, isActive, activeBattery, startMatrixSession, startSpatialSession, startWmSession]);
 
   const isInActiveAssessmentView =
-    route === 'matrix_assessment' || route === 'spatial_assessment';
+    route === 'matrix_assessment' || route === 'spatial_assessment' || route === 'wm_assessment';
+  const currentAdaptiveTimeoutMs = computeAdaptiveTimeoutMs(wmObservedRts);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -703,6 +989,8 @@ export default function App() {
             onQuickStartMatrix={() => startMatrixSession(18, 'standard')}
             onSelectSpatial={() => setRoute('spatial_intro')}
             onQuickStartSpatial={() => startSpatialSession(18, 'standard')}
+            onSelectWm={() => setRoute('wm_intro')}
+            onQuickStartWm={() => startWmSession(18, 'standard')}
             onOpenMethodology={() => {
               setMethodologyTab('matrix');
               setRoute('methodology');
@@ -827,11 +1115,70 @@ export default function App() {
           />
         )}
 
+        {route === 'wm_intro' && (
+          <WmIntroView
+            selectedLength={selectedLength}
+            selectedMode={selectedMode}
+            selectedTaskFilter={wmTaskFilter}
+            hideTelemetry={hideTelemetry}
+            startingIq={startingIq}
+            targetSeIq={targetSeIq}
+            onChangeLength={setSelectedLength}
+            onChangeMode={setSelectedMode}
+            onChangeTaskFilter={setWmTaskFilter}
+            onChangeHideTelemetry={setHideTelemetry}
+            onChangeStartingIq={setStartingIq}
+            onChangeTargetSeIq={setTargetSeIq}
+            onStart={() => startWmSession()}
+            onOpenMethodology={() => {
+              setMethodologyTab('wm');
+              setRoute('methodology');
+            }}
+            onBackHome={() => setRoute('home')}
+          />
+        )}
+
+        {route === 'wm_assessment' && currentWmItem && (
+          <WmAssessmentView
+            mode={sessionMode}
+            hideTelemetry={sessionHideTelemetry}
+            lengthMode={sessionLength}
+            totalItems={typeof sessionLength === 'number' ? sessionLength : null}
+            targetSeIq={sessionTargetSeIq}
+            currentItemIndex={pendingWmReview ? wmTrials.length - 1 : wmTrials.length}
+            currentItem={currentWmItem}
+            estimate={estimate}
+            trials={wmTrials}
+            lastIqDelta={lastIqDelta}
+            adaptiveTimeoutMs={currentAdaptiveTimeoutMs}
+            pendingReviewTrial={pendingWmReview}
+            onSubmitTrial={handleSubmitWmTrial}
+            onAdvanceFromPractice={handleAdvanceWmPractice}
+            onFinishEarly={handleFinishWmEarly}
+            onExit={handleExitAssessment}
+          />
+        )}
+
+        {route === 'wm_results' && (
+          <WmResultsView
+            mode={sessionMode}
+            totalPlannedItems={
+              typeof sessionLength === 'number' ? sessionLength : wmTrials.length
+            }
+            estimate={estimate}
+            trials={wmTrials}
+            finalAdaptiveTimeoutMs={currentAdaptiveTimeoutMs}
+            onStartNewAssessment={() => startWmSession()}
+            onOpenHistory={() => setRoute('history')}
+          />
+        )}
+
         {route === 'methodology' && (
           <MethodologyView
             initialTab={methodologyTab}
             onStartMatrixAssessment={() => startMatrixSession()}
             onStartSpatialAssessment={() => startSpatialSession()}
+            onStartWmAssessment={() => startWmSession()}
           />
         )}
 
@@ -843,6 +1190,7 @@ export default function App() {
             onImportSessions={handleImportSessions}
             onStartMatrixAssessment={() => startMatrixSession()}
             onStartSpatialAssessment={() => startSpatialSession()}
+            onStartWmAssessment={() => startWmSession()}
           />
         )}
 
@@ -853,7 +1201,9 @@ export default function App() {
                 isActive
                   ? activeBattery === 'spatial'
                     ? 'spatial_assessment'
-                    : 'matrix_assessment'
+                    : activeBattery === 'wm'
+                      ? 'wm_assessment'
+                      : 'matrix_assessment'
                   : 'home'
               )
             }
@@ -865,10 +1215,12 @@ export default function App() {
 
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-          <span>{__APP_NAME__} · Adaptive Fluid (Gf) &amp; Visual-Spatial (Gv) Assessment Suite</span>
+          <span>
+            {__APP_NAME__} · Adaptive Fluid (Gf), Visual-Spatial (Gv) &amp; Working Memory (Gwm) Suite
+          </span>
           <div className="flex flex-wrap items-center gap-4">
             <span>
-              Inspired by matRiks, SGMT, Shepard–Metzler, ICAR &amp; VisFactor · For research &amp; self-evaluation
+              Inspired by matRiks, SGMT, ICAR, EngleLab &amp; OpenWMB · For research &amp; self-evaluation
             </span>
             <button
               type="button"

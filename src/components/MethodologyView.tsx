@@ -6,6 +6,7 @@ interface MethodologyViewProps {
   initialTab?: AssessmentBattery;
   onStartMatrixAssessment: () => void;
   onStartSpatialAssessment: () => void;
+  onStartWmAssessment: () => void;
 }
 
 const MATRIX_TIER_SPEC = [
@@ -71,10 +72,55 @@ const SPATIAL_REFERENCES = [
   },
 ];
 
+const WM_PIPELINES = [
+  {
+    code: 'CS · OSpan & SymSpan',
+    title: '01. Complex Span Generators (EngleLab Paradigm)',
+    summary:
+      'Interleaves primary serial storage (set size k ∈ [2, 7]) with speeded secondary processing to block subvocal rehearsal. Operation Span uses (a × b) ± c = d arithmetic verifications (a, b, c ∈ [1, 9]; 50% false offsets of ±1 or ±2) paired with vowel-free, non-adjacent consonants. Symmetry Span pairs 8×8 vertical symmetry judgments (2–3 inverted cells on false trials) with 4×4 coordinates enforcing Chebyshev distance ≥ 2. Individual processing timeouts adapt via Timeout = μ_RT + 2.5·σ_RT.',
+  },
+  {
+    code: 'CU · N-Back & MU',
+    title: '02. Continuous Updating (N-Back with Lures & Oberauer MU)',
+    summary:
+      'Evaluates dynamic focal-attention updating. Continuous N-Back (N = 1..4) enforces P(target) ≈ 0.30 and explicitly injects (N−1)-back and (N+1)-back interference lures to test familiarity rejection. Oberauer Memory Updating initializes 2–5 spatial frames in [1, 9] and applies alternating arithmetic deltas constrained strictly to single-digit [1, 9] intermediate and final states.',
+  },
+  {
+    code: 'SS · Corsi',
+    title: '03. Spatial Span / Path Updating (Corsi Forward & Backward)',
+    summary:
+      'Samples 9 non-overlapping blocks on an irregular spatial canvas and generates paths of length k ∈ [3, 8] (switching to Backward reversal on Tiers 7–11). Candidate paths are verified to minimize segment-crossing intersections and maintain minimum consecutive Euclidean clearance d_min > 0.26 to prevent accidental Gestalt clustering.',
+  },
+];
+
+const WM_REFERENCES = [
+  {
+    name: 'EngleLab / Automated Complex Spans (OSpan, SymSpan, RotSpan)',
+    focus: 'Gold-Standard Complex Span & Executive Attention',
+    details: 'Validated automated complex span architecture (Unsworth, Heitz & Engle) with PCU/AU scoring and μ + 2.5σ processing timeouts.',
+  },
+  {
+    name: 'OpenWMB (Open Working Memory Battery)',
+    focus: 'Multi-Facet Storage, Updating & Binding',
+    details: 'Modern open-source standardized battery spanning complex spans, N-back, Oberauer Memory Updating, and relational binding.',
+  },
+  {
+    name: 'neuropsychology/ComplexSpan & Gonthier et al.',
+    focus: 'Shortened Adaptive Complex Spans',
+    details: 'Open experimental implementation of shortened automated operation and symmetry span protocols.',
+  },
+  {
+    name: 'PEBL & vekteo/Nback_jsPsych',
+    focus: 'Corsi Spatial Span & Browser N-Back',
+    details: 'Open-source clinical implementations of Corsi block tapping and procedural lure-controlled N-back tasks.',
+  },
+];
+
 export function MethodologyView({
   initialTab = 'matrix',
   onStartMatrixAssessment,
   onStartSpatialAssessment,
+  onStartWmAssessment,
 }: MethodologyViewProps) {
   const [activeTab, setActiveTab] = useState<AssessmentBattery>(initialTab);
 
@@ -88,16 +134,16 @@ export function MethodologyView({
           Methodology &amp; Adaptive Scoring Model
         </h1>
         <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-3xl">
-          Both batteries synthesize novel items on demand from formal mathematical grammars rather
-          than drawing from a static memorized bank, paired with real-time 3PL Computerized Adaptive
-          Testing (CAT) calibrated from the 50th percentile (IQ 100).
+          All three batteries synthesize novel items on demand from formal mathematical grammars
+          rather than drawing from a static memorized bank, paired with real-time 3PL Computerized
+          Adaptive Testing (CAT) calibrated from the 50th percentile (IQ 100).
         </p>
 
         {/* Interactive Battery Documentation Switcher */}
         <div
           role="tablist"
           aria-label="Methodology Battery"
-          className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200/80"
+          className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200/80"
         >
           <button
             type="button"
@@ -110,7 +156,7 @@ export function MethodologyView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            MatriCat · Fluid Matrices (Gf)
+            MatriCat · Matrices (Gf)
           </button>
           <button
             type="button"
@@ -123,7 +169,20 @@ export function MethodologyView({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Visual-Spatial (Gv) Pipelines
+            SpatiaCat · Spatial (Gv)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'wm'}
+            onClick={() => setActiveTab('wm')}
+            className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              activeTab === 'wm'
+                ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            MemoCat · Memory (Gwm)
           </button>
         </div>
       </header>
@@ -141,14 +200,20 @@ export function MethodologyView({
           prior <span className="font-mono text-slate-800">N(0, 1)</span>. Response probabilities use
           the Three-Parameter Logistic (3PL) function with task-calibrated guessing asymptote{' '}
           <span className="font-mono text-slate-800">
-            {activeTab === 'matrix' ? 'c = 0.125 (8 options)' : 'c = 0.1667 (6 options)'}
+            {activeTab === 'matrix'
+              ? 'c = 0.125 (8 options)'
+              : activeTab === 'spatial'
+                ? 'c = 0.1667 (6 options)'
+                : 'c = 0.04–0.12 (serial recall / N-back)'}
           </span>
           :
         </p>
         <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 font-mono text-xs sm:text-sm text-slate-800 overflow-x-auto">
           {activeTab === 'matrix'
             ? 'P(correct | θ; a, b, c) = c + (1 − c) / (1 + exp(−a · (θ − b))),  c = 0.125 (or 0.01 in Builder Mode)'
-            : 'P(correct | θ; a, b, c) = 0.1667 + 0.8333 / (1 + exp(−a · (θ − b)))'}
+            : activeTab === 'spatial'
+              ? 'P(correct | θ; a, b, c) = 0.1667 + 0.8333 / (1 + exp(−a · (θ − b)))'
+              : 'P(pass | θ; a, b, c) = c + (1 − c) / (1 + exp(−a · (θ − b))),  scored alongside PCU & AU metrics'}
         </div>
         <p className="text-sm text-slate-600 leading-relaxed">
           After every submission, Expected A Posteriori (EAP) integration across a 161-point
@@ -237,7 +302,7 @@ export function MethodologyView({
             </button>
           </div>
         </>
-      ) : (
+      ) : activeTab === 'spatial' ? (
         <>
           <section className="space-y-4">
             <h2 className="text-lg font-semibold text-slate-900">
@@ -300,6 +365,73 @@ export function MethodologyView({
               className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
               Begin Visual-Spatial (Gv) Assessment
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <section className="space-y-4">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Procedural Generation Pipelines for Working Memory Capacity (Gwm)
+            </h2>
+            <div className="grid grid-cols-1 gap-4">
+              {WM_PIPELINES.map((pipe) => (
+                <div
+                  key={pipe.title}
+                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-sm sm:text-base font-semibold text-slate-900">
+                      {pipe.title}
+                    </h3>
+                    <span className="font-mono text-xs text-slate-500">
+                      {`Domain: ${pipe.code}`}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    {pipe.summary}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Open-Source Psychometric Foundations &amp; Consensus Standards
+            </h2>
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 font-medium">
+                      <th className="py-2.5 px-4">Project / Paradigm</th>
+                      <th className="py-2.5 px-4">Focus Area</th>
+                      <th className="py-2.5 px-4">Psychometric Basis</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {WM_REFERENCES.map((ref) => (
+                      <tr key={ref.name}>
+                        <td className="py-2.5 px-4 font-semibold text-slate-900">{ref.name}</td>
+                        <td className="py-2.5 px-4 text-slate-700 whitespace-nowrap">{ref.focus}</td>
+                        <td className="py-2.5 px-4 text-slate-600">{ref.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <div className="pt-2 flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={onStartWmAssessment}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            >
+              Begin Working Memory (Gwm) Assessment
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
