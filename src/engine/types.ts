@@ -115,7 +115,7 @@ export interface AbilityEstimate {
   classification: string;
 }
 
-export type AssessmentBattery = 'matrix' | 'spatial' | 'wm';
+export type AssessmentBattery = 'matrix' | 'spatial' | 'wm' | 'speed';
 
 export type AssessmentMode = 'standard' | 'practice';
 
@@ -438,6 +438,156 @@ export interface WmTrialRecord {
   percentileAfter: number;
 }
 
+// =========================================================================
+// Cognitive Speed (Gs — Processing Speed & Gt — Decision Speed) Types
+// =========================================================================
+
+export type SpeedTaskType =
+  | 'symbol_digit'
+  | 'visual_matching'
+  | 'inspection_time'
+  | 'choice_rt';
+
+export type SpeedTaskFilter = 'all' | SpeedTaskType;
+
+export type SpeedSubfactor = 'Gs' | 'Gt';
+
+// 1. Symbol-Digit & Coding (SDMT / WAIS Coding / DSST) — Gs
+export type CodingGlyphId =
+  | 'circle_dot'
+  | 'triangle_up'
+  | 'square_diag'
+  | 'crescent_left'
+  | 'cross_plus'
+  | 'diamond_hollow'
+  | 'chevron_down'
+  | 'bars_parallel'
+  | 'hourglass';
+
+export interface SymbolDigitKeyEntry {
+  glyph: CodingGlyphId;
+  digit: number; // 1..9
+}
+
+export interface SymbolDigitStimulus {
+  kind: 'symbol_digit';
+  keyMap: SymbolDigitKeyEntry[]; // 9 orthogonal glyphs mapped bijectively to digits 1..9
+  stream: CodingGlyphId[]; // 96 constrained consecutive trials (uniform, no duplicates, no 3-runs)
+  expectedDigits: number[]; // length 96
+  windowSec: number; // active sprint window in seconds (e.g., 15s)
+  targetCorrectCount: number; // minimum correct substitutions in window to pass tier
+  targetRatePer90s: number; // equivalent 90s SDMT rate benchmark
+}
+
+// 2. Visual Matching & Cancellation (Landolt-C Feature Matrix) — Gs
+export interface LandoltGlyphSpec {
+  gapAngleDeg: number; // 0, 45, 90, 135, 180, 225, 270, 315
+  ringWeight: 'thin' | 'thick';
+  innerMark: 'none' | 'dot' | 'tick';
+  doubleRing: boolean;
+}
+
+export interface VisualMatchingRow {
+  target: LandoltGlyphSpec;
+  candidates: LandoltGlyphSpec[]; // 4 or 5 search items
+  isTargetPresent: boolean; // P(target) = 0.50 across rows
+  matchIndex: number; // -1 if absent, else index in candidates
+}
+
+export interface VisualMatchingStimulus {
+  kind: 'visual_matching';
+  rowCount: number; // 12 rows (6 present, 6 absent)
+  distractorCount: number; // 4 or 5 items per row
+  rows: VisualMatchingRow[];
+  targetMedianMs: number; // per-row scanning speed benchmark for tier
+}
+
+// 3. Inspection Time (Backward-Masked Pi-Figure + 2-Down/1-Up Staircase) — Gt
+export interface InspectionTimeFlash {
+  index: number;
+  longerSide: 'left' | 'right';
+}
+
+export interface InspectionTimeStimulus {
+  kind: 'inspection_time';
+  flashCount: number; // e.g., 8 staircase exposures
+  initialExposureMs: number; // starting duration t_0 in ms
+  stepMs: number; // staircase step size Delta in ms (quantized to display frames)
+  minExposureMs: number; // floor duration in ms
+  maxExposureMs: number; // ceiling duration in ms
+  fixationMs: number; // 500ms fixation cross
+  maskMs: number; // 350ms backward visual mask
+  legRatio: number; // short/long leg proportion (e.g., 0.60 -> 40% difference)
+  targetThresholdMs: number; // 75% threshold target (ms) to pass tier
+  flashes: InspectionTimeFlash[];
+}
+
+// 4. Choice Reaction Time (PEBL 4-Choice Hick Paradigm) — Gt
+export interface ChoiceRtStep {
+  index: number;
+  targetSlot: number; // 0..(choiceCount - 1)
+  foreperiodMs: number; // randomized wait [600, 1300]ms to prevent anticipation
+}
+
+export interface ChoiceRtStimulus {
+  kind: 'choice_rt';
+  choiceCount: 2 | 4;
+  bits: number; // log2(choiceCount)
+  stepCount: number; // 8 stimulus flashes
+  targetMedianRtMs: number; // median RT threshold (ms) to pass tier
+  steps: ChoiceRtStep[];
+}
+
+export type SpeedStimulus =
+  | SymbolDigitStimulus
+  | VisualMatchingStimulus
+  | InspectionTimeStimulus
+  | ChoiceRtStimulus;
+
+export interface SpeedItem {
+  id: string;
+  seed: number;
+  tier: number; // 0..11
+  difficulty: number; // IRT b (-2.55 to +2.85)
+  discrimination: number; // IRT a
+  guessing: number; // IRT c
+  taskType: SpeedTaskType;
+  subfactor: SpeedSubfactor;
+  prompt: string;
+  specificationSummary: string[];
+  stimulus: SpeedStimulus;
+}
+
+export interface SpeedResponseSummary {
+  isCorrect: boolean; // Binary IRT pass/fail against tier speed+accuracy benchmark
+  accuracyPct: number; // 0..100 accuracy on attempted sub-responses
+  primaryMetricValue: number; // SDMT rate/90s, median RT ms, or Inspection t_75 ms
+  primaryMetricLabel: string; // e.g. "62 / 90s", "980 ms/row", "t₇₅ = 58 ms", "342 ms"
+  medianLatencyMs: number; // Per-response median latency in ms (or t_75 for Inspection Time)
+  completedCount: number;
+  correctSubCount: number;
+  errorCount: number;
+  inspectionThresholdMs?: number; // Estimated 75% threshold for Inspection Time
+  measuredRefreshHz?: number; // Measured display refresh rate during trial
+  expectedLabel: string; // Target benchmark label for audit
+  observedLabel: string; // User observed performance label for audit
+  detailNote: string; // Diagnostic summary line
+}
+
+export interface SpeedTrialRecord {
+  trialNumber: number;
+  item: SpeedItem;
+  response: SpeedResponseSummary;
+  isCorrect: boolean;
+  responseTimeMs: number;
+  thetaBefore: number;
+  thetaAfter: number;
+  seAfter: number;
+  iqBefore: number;
+  iqAfter: number;
+  percentileAfter: number;
+}
+
 export interface SavedSession {
   id: string;
   completedAt: string;
@@ -453,7 +603,7 @@ export interface SavedSession {
     trialNumber: number;
     tier: number;
     difficulty: number;
-    ruleFamily: RuleFamily | SpatialTaskType | WmTaskType;
+    ruleFamily: RuleFamily | SpatialTaskType | WmTaskType | SpeedTaskType;
     isCorrect: boolean;
     iqAfter: number;
     responseTimeMs: number;

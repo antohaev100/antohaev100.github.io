@@ -11,6 +11,9 @@ export type AppRoute =
   | 'wm_intro'
   | 'wm_assessment'
   | 'wm_results'
+  | 'speed_intro'
+  | 'speed_assessment'
+  | 'speed_results'
   | 'methodology'
   | 'history'
   | 'privacy';
@@ -30,7 +33,7 @@ export function TopBar({
   onNavigate,
   onPrimaryAction,
 }: TopBarProps) {
-  const navItems: { id: AppRoute; label: string; isActive: boolean }[] = [
+  const navItems: { id: AppRoute; label: string; isActive: boolean; desktopOnly?: boolean }[] = [
     {
       id: isAssessmentActive && activeBattery === 'matrix' ? 'matrix_assessment' : 'matrix_intro',
       label: 'Matrices',
@@ -56,9 +59,18 @@ export function TopBar({
         activeRoute === 'wm_results',
     },
     {
+      id: isAssessmentActive && activeBattery === 'speed' ? 'speed_assessment' : 'speed_intro',
+      label: 'Speed',
+      isActive:
+        activeRoute === 'speed_intro' ||
+        activeRoute === 'speed_assessment' ||
+        activeRoute === 'speed_results',
+    },
+    {
       id: 'methodology',
       label: 'Methodology',
       isActive: activeRoute === 'methodology',
+      desktopOnly: true,
     },
     {
       id: 'history',
@@ -73,7 +85,9 @@ export function TopBar({
       ? 'Begin Spatial'
       : activeRoute === 'wm_intro' || activeRoute === 'wm_results'
         ? 'Begin Memory'
-        : 'Begin Assessment';
+        : activeRoute === 'speed_intro' || activeRoute === 'speed_results'
+          ? 'Begin Speed'
+          : 'Begin Assessment';
   const ctaMobile = isAssessmentActive ? 'Restart' : 'Begin';
 
   return (
@@ -88,30 +102,25 @@ export function TopBar({
           {__APP_NAME__}
         </button>
 
-        {/* Zone 2: Clean 5-link single-line text navigation */}
+        {/* Zone 2: Clean single-line text navigation */}
         <nav
           aria-label="Primary"
-          className="flex items-center gap-2 sm:gap-6 text-[11px] sm:text-sm font-medium min-w-0"
+          className="flex items-center gap-2.5 sm:gap-6 text-[11px] sm:text-sm font-medium min-w-0"
         >
           {navItems.map((item) => (
             <button
               key={item.label}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`inline-flex whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm ${
+              className={`${
+                item.desktopOnly ? 'hidden sm:inline-flex' : 'inline-flex'
+              } whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm ${
                 item.isActive
                   ? 'text-slate-900 border-blue-700'
                   : 'text-slate-500 border-transparent hover:text-slate-900'
               }`}
             >
-              {item.label === 'Methodology' ? (
-                <>
-                  <span className="sm:hidden">Method</span>
-                  <span className="hidden sm:inline">Methodology</span>
-                </>
-              ) : (
-                item.label
-              )}
+              {item.label}
             </button>
           ))}
         </nav>

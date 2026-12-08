@@ -3,6 +3,8 @@ import type {
   RuleFamily,
   SpatialTaskType,
   SpatialTrialRecord,
+  SpeedTaskType,
+  SpeedTrialRecord,
   TrialRecord,
   WmTaskType,
   WmTrialRecord,
@@ -479,6 +481,92 @@ export function summarizeWmProfile(trials: WmTrialRecord[]): WmProfileStat[] {
         total: g.total,
         accuracy: Math.round((g.correct / g.total) * 100),
         meanPcuPct: Math.round((g.pcuSum / g.total) * 100),
+        avgDifficulty: Number((g.diffSum / g.total).toFixed(2)),
+      };
+    });
+}
+
+export interface SpeedProfileStat {
+  taskType: SpeedTaskType;
+  label: string;
+  subfactorCode: string;
+  correct: number;
+  total: number;
+  accuracy: number;
+  meanAccuracyPct: number;
+  medianMetricMs: number;
+  avgDifficulty: number;
+}
+
+export const SPEED_TASK_LABELS: Record<
+  SpeedTaskType,
+  { label: string; shortLabel: string; subfactorCode: string }
+> = {
+  symbol_digit: {
+    label: 'Symbol-Digit Coding (SDMT)',
+    shortLabel: 'Symbol-Digit (Gs)',
+    subfactorCode: 'Gs',
+  },
+  visual_matching: {
+    label: 'Visual Matching & Cancellation',
+    shortLabel: 'Visual Matching (Gs)',
+    subfactorCode: 'Gs',
+  },
+  inspection_time: {
+    label: 'Visual Inspection Time (Π-Mask)',
+    shortLabel: 'Inspection Time (Gt)',
+    subfactorCode: 'Gt',
+  },
+  choice_rt: {
+    label: 'Hick Choice Reaction Time',
+    shortLabel: 'Choice RT (Gt)',
+    subfactorCode: 'Gt',
+  },
+};
+
+export function summarizeSpeedProfile(trials: SpeedTrialRecord[]): SpeedProfileStat[] {
+  const groups = new Map<
+    SpeedTaskType,
+    { correct: number; total: number; diffSum: number; accSum: number; latencies: number[] }
+  >();
+
+  for (const t of trials) {
+    const tt = t.item.taskType;
+    const entry = groups.get(tt) ?? {
+      correct: 0,
+      total: 0,
+      diffSum: 0,
+      accSum: 0,
+      latencies: [],
+    };
+    entry.total += 1;
+    if (t.isCorrect) entry.correct += 1;
+    entry.diffSum += t.item.difficulty;
+    entry.accSum += t.response.accuracyPct;
+    entry.latencies.push(t.response.medianLatencyMs);
+    groups.set(tt, entry);
+  }
+
+  const order: SpeedTaskType[] = [
+    'symbol_digit',
+    'visual_matching',
+    'inspection_time',
+    'choice_rt',
+  ];
+
+  return order
+    .filter((tt) => groups.has(tt))
+    .map((tt) => {
+      const g = groups.get(tt)!;
+      return {
+        taskType: tt,
+        label: SPEED_TASK_LABELS[tt].label,
+        subfactorCode: SPEED_TASK_LABELS[tt].subfactorCode,
+        correct: g.correct,
+        total: g.total,
+        accuracy: Math.round((g.correct / g.total) * 100),
+        meanAccuracyPct: Math.round(g.accSum / g.total),
+        medianMetricMs: computeMedian(g.latencies),
         avgDifficulty: Number((g.diffSum / g.total).toFixed(2)),
       };
     });

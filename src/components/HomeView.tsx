@@ -2,10 +2,17 @@ import { useMemo, useState } from 'react';
 import { ArrowRight, RefreshCw } from 'lucide-react';
 import { generateMatrixItem } from '../engine/matrixGenerator';
 import { generateSpatialItem } from '../engine/spatialGenerator';
+import { generateSpeedItem } from '../engine/speedGenerator';
 import { generateWmItem } from '../engine/wmGenerator';
-import type { SavedSession, SpatialTaskType, WmTaskType } from '../engine/types';
+import type {
+  SavedSession,
+  SpatialTaskType,
+  SpeedTaskType,
+  WmTaskType,
+} from '../engine/types';
 import { MatrixCellSvg } from './MatrixCellSvg';
 import { SpatialOptionPlate, SpatialStimulusPlate } from './SpatialStimulusSvg';
+import { SpeedCalibrationPreview } from './SpeedStimulusPreview';
 import { WmCalibrationPreview } from './WmStimulusPreview';
 
 interface HomeViewProps {
@@ -16,6 +23,8 @@ interface HomeViewProps {
   onQuickStartSpatial: () => void;
   onSelectWm: () => void;
   onQuickStartWm: () => void;
+  onSelectSpeed: () => void;
+  onQuickStartSpeed: () => void;
   onOpenMethodology: () => void;
   onOpenHistory: () => void;
 }
@@ -35,6 +44,13 @@ const WM_PREVIEW_CYCLE: { type: WmTaskType; label: string }[] = [
   { type: 'spatial_span', label: 'Corsi Span (SS)' },
 ];
 
+const SPEED_PREVIEW_CYCLE: { type: SpeedTaskType; label: string }[] = [
+  { type: 'symbol_digit', label: 'Symbol-Digit (Gs)' },
+  { type: 'visual_matching', label: 'Visual Matching (Gs)' },
+  { type: 'inspection_time', label: 'Inspection Time (Gt)' },
+  { type: 'choice_rt', label: 'Choice RT (Gt)' },
+];
+
 export function HomeView({
   recentSessions,
   onSelectMatrix,
@@ -43,6 +59,8 @@ export function HomeView({
   onQuickStartSpatial,
   onSelectWm,
   onQuickStartWm,
+  onSelectSpeed,
+  onQuickStartSpeed,
   onOpenMethodology,
   onOpenHistory,
 }: HomeViewProps) {
@@ -51,6 +69,8 @@ export function HomeView({
   const [spatialSeed, setSpatialSeed] = useState(71429);
   const [wmPreviewIdx, setWmPreviewIdx] = useState(0);
   const [wmSeed, setWmSeed] = useState(41893);
+  const [speedPreviewIdx, setSpeedPreviewIdx] = useState(0);
+  const [speedSeed, setSpeedSeed] = useState(64917);
 
   const matrixSample = useMemo(() => generateMatrixItem(0.0, matrixSeed), [matrixSeed]);
   const activeSpatialPreview = SPATIAL_PREVIEW_CYCLE[spatialPreviewIdx];
@@ -63,6 +83,11 @@ export function HomeView({
     () => generateWmItem(0.0, wmSeed, activeWmPreview.type),
     [wmSeed, activeWmPreview.type]
   );
+  const activeSpeedPreview = SPEED_PREVIEW_CYCLE[speedPreviewIdx];
+  const speedSample = useMemo(
+    () => generateSpeedItem(0.0, speedSeed, activeSpeedPreview.type),
+    [speedSeed, activeSpeedPreview.type]
+  );
 
   const handleCycleSpatialPreview = () => {
     setSpatialPreviewIdx((prev) => (prev + 1) % SPATIAL_PREVIEW_CYCLE.length);
@@ -74,9 +99,15 @@ export function HomeView({
     setWmSeed((prev) => prev + 5237);
   };
 
+  const handleCycleSpeedPreview = () => {
+    setSpeedPreviewIdx((prev) => (prev + 1) % SPEED_PREVIEW_CYCLE.length);
+    setSpeedSeed((prev) => prev + 4813);
+  };
+
   const matrixSessionsCount = recentSessions.filter((s) => (s.battery ?? 'matrix') === 'matrix').length;
   const spatialSessionsCount = recentSessions.filter((s) => s.battery === 'spatial').length;
   const wmSessionsCount = recentSessions.filter((s) => s.battery === 'wm').length;
+  const speedSessionsCount = recentSessions.filter((s) => s.battery === 'speed').length;
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-7">
@@ -98,10 +129,10 @@ export function HomeView({
         </div>
       </header>
 
-      {/* 3-Column Equal-Height CHC Battery Selection Grid */}
+      {/* 2x2 Equal-Height CHC Battery Selection Grid */}
       <section
         aria-label="Available Cognitive Assessments"
-        className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch"
+        className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch"
       >
         {/* CARD 1: MatriCat — Fluid Intelligence (Gf) */}
         <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
@@ -192,7 +223,9 @@ export function HomeView({
           <div className="space-y-3">
             <div>
               <p className="text-xs font-medium text-slate-500">
-                SpatiaCat <span aria-hidden="true">·</span> Visual-Spatial (Gv)
+                SpatiaCat <span aria-hidden="true">·</span> Visual-Spatial (Gv){' '}
+                <span aria-hidden="true">·</span>{' '}
+                <span className="text-amber-700 font-semibold">Work in progress</span>
               </p>
               <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900 leading-snug">
                 Visual-Spatial (Gv) Assessment
@@ -277,7 +310,9 @@ export function HomeView({
           <div className="space-y-3">
             <div>
               <p className="text-xs font-medium text-slate-500">
-                MemoCat <span aria-hidden="true">·</span> Working Memory (Gwm)
+                MemoCat <span aria-hidden="true">·</span> Working Memory (Gwm){' '}
+                <span aria-hidden="true">·</span>{' '}
+                <span className="text-amber-700 font-semibold">Work in progress</span>
               </p>
               <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900 leading-snug">
                 Working Memory (Gwm) Assessment
@@ -339,6 +374,78 @@ export function HomeView({
             </button>
           </div>
         </article>
+
+        {/* CARD 4: ChronoCat — Cognitive Speed (Gs / Gt) */}
+        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div>
+              <p className="text-xs font-medium text-slate-500">
+                ChronoCat <span aria-hidden="true">·</span> Cognitive Speed (Gs / Gt){' '}
+                <span aria-hidden="true">·</span>{' '}
+                <span className="text-amber-700 font-semibold">Work in progress</span>
+              </p>
+              <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900 leading-snug">
+                Cognitive Speed (Gs / Gt) Assessment
+              </h2>
+            </div>
+
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Inspired by <strong className="font-semibold text-slate-800">PEBL</strong>,{' '}
+              <strong className="font-semibold text-slate-800">PsyToolkit</strong> &amp;{' '}
+              <strong className="font-semibold text-slate-800">NIH Toolbox</strong>: Symbol-Digit
+              Coding (Gs), Landolt Visual Matching, Backward-Masked Inspection Time (Gt), and Hick
+              Choice RT.
+            </p>
+
+            {/* Live Cycling Procedural Gs/Gt Preview Surface */}
+            <div className="rounded-lg bg-slate-50 p-3">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-[11px] text-slate-500 truncate">
+                  <span className="font-semibold text-slate-700">{activeSpeedPreview.label}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span className="font-mono tabular-nums">b=0.00</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCycleSpeedPreview}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded px-1 py-0.5"
+                >
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  Cycle
+                </button>
+              </div>
+              <div className="h-[164px] flex items-center justify-center">
+                <SpeedCalibrationPreview stimulus={speedSample.stimulus} compact />
+              </div>
+            </div>
+
+            <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono tabular-nums">
+              <span>12 Tiers</span>
+              <span aria-hidden="true">·</span>
+              <span>4 Gs/Gt Tasks · V-Sync</span>
+              <span aria-hidden="true">·</span>
+              <span>3PL IQ</span>
+            </div>
+          </div>
+
+          <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onSelectSpeed}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            >
+              Open Speed (Gs/Gt)
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onQuickStartSpeed}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-500 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+            >
+              Quick Start
+            </button>
+          </div>
+        </article>
       </section>
 
       {/* Full-Width 4-Column Unified Psychometric Specification Strip */}
@@ -353,8 +460,10 @@ export function HomeView({
         </div>
         <div>
           <p className="text-xs text-slate-500">CHC Factor Coverage</p>
-          <p className="mt-1 text-2xl font-mono font-bold tabular-nums text-slate-900">Gf · Gv · Gwm</p>
-          <p className="mt-0.5 text-xs text-slate-500">Fluid, Spatial &amp; Working Memory</p>
+          <p className="mt-1 text-xl sm:text-2xl font-mono font-bold tabular-nums text-slate-900">
+            Gf · Gv · Gwm · Gs/Gt
+          </p>
+          <p className="mt-0.5 text-xs text-slate-500">Fluid, Spatial, Memory &amp; Speed</p>
         </div>
         <div>
           <p className="text-xs text-slate-500">Real-Time Scoring</p>
@@ -373,7 +482,7 @@ export function HomeView({
                 onClick={onOpenHistory}
                 className="text-blue-700 hover:text-blue-800 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
               >
-                {`${matrixSessionsCount} Gf · ${spatialSessionsCount} Gv · ${wmSessionsCount} Gwm — History`}
+                {`${matrixSessionsCount} Gf · ${spatialSessionsCount} Gv · ${wmSessionsCount} Gwm · ${speedSessionsCount} Gs/Gt`}
               </button>
             ) : (
               <button

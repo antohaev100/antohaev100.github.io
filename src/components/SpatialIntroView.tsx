@@ -152,7 +152,9 @@ export function SpatialIntroView({
         <div className="lg:col-span-7 flex flex-col justify-between gap-8">
           <div className="space-y-4">
             <p className="text-xs sm:text-sm font-medium text-slate-500">
-              Visual-Spatial Processing (Gv) <span aria-hidden="true">·</span> Computerized Adaptive Testing
+              Visual-Spatial Processing (Gv) <span aria-hidden="true">·</span> Computerized Adaptive Testing{' '}
+              <span aria-hidden="true">·</span>{' '}
+              <span className="text-amber-700 font-semibold">Work in progress</span>
             </p>
             <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-bold tracking-tight text-slate-900 leading-[1.12] [text-wrap:balance]">
               Adaptive Visual-Spatial (Gv) Assessment
