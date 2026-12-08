@@ -9,7 +9,6 @@ import {
   HEXOMINO_NETS_11,
   isStrictlyChiral,
   mirrorVoxelsX,
-  polygonArea,
   reflectPointAcrossLine,
 } from './spatialGenerator';
 import { summarizeSpatialProfile } from './psychometrics';
@@ -141,33 +140,10 @@ test('Cube Net items guarantee exactly 1 valid 3D cube among 6 options', () => {
   }
 });
 
-test('Visual Puzzle / Form Board dissections conserve exact silhouette area', () => {
-  for (const b of [-1.4, 0.0, 1.5, 2.4]) {
-    const item = generateSpatialItem(b, 9913 + Math.round((b + 3) * 41), 'visual_puzzle');
-    assert.equal(item.stimulus.kind, 'visual_puzzle');
-    assert.equal(item.stimulus.options.length, 6);
-
-    const targetArea = polygonArea(item.stimulus.silhouette);
-    const piecesArea = item.stimulus.solutionPieces.reduce(
-      (sum, p) => sum + polygonArea(p.targetVertices),
-      0
-    );
-    assert.ok(
-      Math.abs(targetArea - piecesArea) < 1e-3,
-      `Dissection pieces area (${piecesArea}) must equal target silhouette area (${targetArea})`
-    );
-
-    // Correct option piece areas must match target piece areas
-    const correctOpt = item.stimulus.options[item.correctIndex];
-    const correctArea = correctOpt.pieces.reduce((sum, p) => sum + polygonArea(p.vertices), 0);
-    assert.ok(Math.abs(targetArea - correctArea) < 1e-2);
-  }
-});
-
-test('generateSpatialItem covers all 4 Gv pipelines deterministically and summarizeSpatialProfile aggregates properly', () => {
-  const types: SpatialTaskType[] = ['mental_rotation', 'paper_folding', 'cube_net', 'visual_puzzle'];
+test('generateSpatialItem covers all 3 Gv pipelines deterministically and summarizeSpatialProfile aggregates properly', () => {
+  const types: SpatialTaskType[] = ['mental_rotation', 'paper_folding', 'cube_net'];
   const items = types.map((t, i) => generateSpatialItem(0.2 * i, 5555 + i, t));
-  assert.equal(items.length, 4);
+  assert.equal(items.length, 3);
 
   const summary = summarizeSpatialProfile(
     items.map((item, idx) => ({
@@ -184,7 +160,7 @@ test('generateSpatialItem covers all 4 Gv pipelines deterministically and summar
       percentileAfter: 57.9,
     }))
   );
-  assert.equal(summary.length, 4);
+  assert.equal(summary.length, 3);
   assert.equal(summary[0].subfactorCode, 'SR');
   assert.equal(summary[0].accuracy, 100);
   assert.equal(summary[1].accuracy, 0);

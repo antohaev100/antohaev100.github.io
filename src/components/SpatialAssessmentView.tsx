@@ -199,7 +199,6 @@ export function SpatialAssessmentView({
     mental_rotation: 'Mental Rotation (SR)',
     paper_folding: 'Paper Folding (Vz)',
     cube_net: 'Cube Unfolding (Vz)',
-    visual_puzzle: 'Visual Puzzles (CF)',
   };
   const taskHeaderLabel = shortTaskLabels[currentItem.taskType];
 

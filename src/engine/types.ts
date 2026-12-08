@@ -126,12 +126,11 @@ export type AssessmentLength = 12 | 18 | 24 | 'unlimited' | 'confidence';
 export type SpatialTaskType =
   | 'mental_rotation'
   | 'paper_folding'
-  | 'cube_net'
-  | 'visual_puzzle';
+  | 'cube_net';
 
 export type SpatialTaskFilter = 'all' | SpatialTaskType;
 
-export type SpatialSubfactor = 'SR' | 'Vz_fold' | 'Vz_cube' | 'CF';
+export type SpatialSubfactor = 'SR' | 'Vz_fold' | 'Vz_cube';
 
 export type Vec3 = [number, number, number];
 export type Point2D = [number, number];
@@ -233,33 +232,10 @@ export interface CubeNetStimulus {
   options: CubeNetOption[];
 }
 
-// 4. Visual Puzzles / Form Board
-export interface PuzzlePieceSpec {
-  // Polygon vertices in centered local coordinates
-  vertices: Point2D[];
-  // Solution vertices in target silhouette coordinates (for audit/practice overlay)
-  targetVertices: Point2D[];
-  rotationDeg: number;
-  shade: number; // 0..3 subtle tonal variation
-}
-
-export interface VisualPuzzleOption {
-  pieces: PuzzlePieceSpec[];
-}
-
-export interface VisualPuzzleStimulus {
-  kind: 'visual_puzzle';
-  silhouetteName: string;
-  silhouette: Point2D[];
-  solutionPieces: PuzzlePieceSpec[];
-  options: VisualPuzzleOption[];
-}
-
 export type SpatialStimulus =
   | MentalRotationStimulus
   | PaperFoldingStimulus
-  | CubeNetStimulus
-  | VisualPuzzleStimulus;
+  | CubeNetStimulus;
 
 export interface SpatialItem {
   id: string;

@@ -62,14 +62,12 @@ const TASK_FILTER_OPTIONS: { value: SpatialTaskFilter; label: string; code: stri
   { value: 'mental_rotation', label: 'Mental Rotation', code: 'SR' },
   { value: 'paper_folding', label: 'Paper Folding', code: 'Vz' },
   { value: 'cube_net', label: 'Cube Nets', code: 'Vz' },
-  { value: 'visual_puzzle', label: 'Visual Puzzles', code: 'CF / SS' },
 ];
 
 const SAMPLE_TYPES: SpatialTaskType[] = [
   'mental_rotation',
   'paper_folding',
   'cube_net',
-  'visual_puzzle',
 ];
 
 export function SpatialIntroView({

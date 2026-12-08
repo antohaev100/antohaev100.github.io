@@ -346,7 +346,6 @@ export const SPATIAL_TASK_LABELS: Record<SpatialTaskType, { label: string; subfa
   mental_rotation: { label: 'Mental Rotation (3D Polycubes)', subfactorCode: 'SR' },
   paper_folding: { label: 'Paper Folding & Reflection', subfactorCode: 'Vz' },
   cube_net: { label: 'Cube Surface Unfolding', subfactorCode: 'Vz' },
-  visual_puzzle: { label: 'Form Board & Visual Puzzles', subfactorCode: 'CF / SS' },
 };
 
 export function summarizeSpatialProfile(trials: SpatialTrialRecord[]): SpatialProfileStat[] {
@@ -368,7 +367,6 @@ export function summarizeSpatialProfile(trials: SpatialTrialRecord[]): SpatialPr
     'mental_rotation',
     'paper_folding',
     'cube_net',
-    'visual_puzzle',
   ];
 
   return order

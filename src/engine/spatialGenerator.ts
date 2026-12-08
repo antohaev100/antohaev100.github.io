@@ -13,14 +13,11 @@ import type {
   PaperFoldingStimulus,
   PaperFoldStep,
   Point2D,
-  PuzzlePieceSpec,
   SpatialItem,
   SpatialSubfactor,
   SpatialTaskFilter,
   SpatialTaskType,
   Vec3,
-  VisualPuzzleOption,
-  VisualPuzzleStimulus,
 } from './types';
 
 // ============================================================================
@@ -1467,329 +1464,12 @@ function generateCubeNetItem(tier: number, difficulty: number, seed: number): Sp
 }
 
 // ============================================================================
-// PIPELINE 4: Visual Puzzles / Form Board (Polygon Dissection, CF / SS)
-// ============================================================================
-function regularPolygon(sides: number, radius: number, offsetDeg = 0): Point2D[] {
-  const pts: Point2D[] = [];
-  for (let i = 0; i < sides; i++) {
-    const angle = ((offsetDeg + (i * 360) / sides) * Math.PI) / 180;
-    pts.push([Number((Math.cos(angle) * radius).toFixed(4)), Number((Math.sin(angle) * radius).toFixed(4))]);
-  }
-  return pts;
-}
-
-const SILHOUETTES: { name: string; vertices: Point2D[]; minTier: number }[] = [
-  { name: 'Regular Hexagon', vertices: regularPolygon(6, 0.88, 0), minTier: 0 },
-  { name: 'Square Frame', vertices: regularPolygon(4, 0.92, 45), minTier: 0 },
-  { name: 'Regular Pentagon', vertices: regularPolygon(5, 0.9, -90), minTier: 0 },
-  {
-    name: 'Chamfered Hexagon',
-    vertices: [
-      [-0.55, -0.82],
-      [0.55, -0.82],
-      [0.9, -0.15],
-      [0.65, 0.82],
-      [-0.65, 0.82],
-      [-0.9, -0.15],
-    ],
-    minTier: 3,
-  },
-  { name: 'Regular Octagon', vertices: regularPolygon(8, 0.88, 22.5), minTier: 3 },
-  {
-    name: 'Asymmetric Pentagon',
-    vertices: [
-      [-0.35, -0.88],
-      [0.72, -0.62],
-      [0.88, 0.35],
-      [-0.18, 0.88],
-      [-0.86, 0.15],
-    ],
-    minTier: 6,
-  },
-  {
-    name: 'Irregular Hexagon',
-    vertices: [
-      [-0.6, -0.78],
-      [0.42, -0.86],
-      [0.9, -0.08],
-      [0.52, 0.8],
-      [-0.45, 0.84],
-      [-0.88, 0.1],
-    ],
-    minTier: 6,
-  },
-];
-
-function polygonCentroid(poly: Point2D[]): Point2D {
-  let cx = 0;
-  let cy = 0;
-  for (const [x, y] of poly) {
-    cx += x;
-    cy += y;
-  }
-  return [cx / poly.length, cy / poly.length];
-}
-
-function centerPolygon(poly: Point2D[]): Point2D[] {
-  const [cx, cy] = polygonCentroid(poly);
-  return poly.map(([x, y]) => [Number((x - cx).toFixed(4)), Number((y - cy).toFixed(4))]);
-}
-
-function rotatePolygon(poly: Point2D[], deg: number): Point2D[] {
-  const rad = (deg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  return poly.map(([x, y]) => [
-    Number((x * cos - y * sin).toFixed(4)),
-    Number((x * sin + y * cos).toFixed(4)),
-  ]);
-}
-
-function minInteriorAngleDeg(poly: Point2D[]): number {
-  let minDeg = 180;
-  for (let i = 0; i < poly.length; i++) {
-    const prev = poly[(i + poly.length - 1) % poly.length];
-    const curr = poly[i];
-    const next = poly[(i + 1) % poly.length];
-    const v1x = prev[0] - curr[0];
-    const v1y = prev[1] - curr[1];
-    const v2x = next[0] - curr[0];
-    const v2y = next[1] - curr[1];
-    const d1 = Math.hypot(v1x, v1y);
-    const d2 = Math.hypot(v2x, v2y);
-    if (d1 < 1e-5 || d2 < 1e-5) return 0;
-    const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (d1 * d2)));
-    const deg = (Math.acos(cos) * 180) / Math.PI;
-    if (deg < minDeg) minDeg = deg;
-  }
-  return minDeg;
-}
-
-export function partitionPolygon(
-  silhouette: Point2D[],
-  pieceCount: number,
-  rng: Rng
-): Point2D[][] {
-  const totalArea = polygonArea(silhouette);
-
-  for (let attempt = 0; attempt < 90; attempt++) {
-    let pieces: Point2D[][] = [silhouette];
-    let ok = true;
-
-    while (pieces.length < pieceCount) {
-      // Split the largest piece along a clean randomized cutting line near its centroid
-      pieces.sort((a, b) => polygonArea(b) - polygonArea(a));
-      const target = pieces[0];
-      const [cx, cy] = polygonCentroid(target);
-      let splitDone = false;
-
-      for (let cutTry = 0; cutTry < 30; cutTry++) {
-        const theta = rng.next() * Math.PI;
-        const a = Math.cos(theta);
-        const b = Math.sin(theta);
-        const offset = (rng.next() - 0.5) * 0.28;
-        const c = -(a * cx + b * cy) + offset;
-
-        const p1 = clipPolygonHalfPlane(target, a, b, c, true);
-        const p2 = clipPolygonHalfPlane(target, a, b, c, false);
-
-        const minAreaRatio = pieceCount === 3 ? 0.21 : 0.16;
-        if (
-          p1.length >= 3 &&
-          p2.length >= 3 &&
-          polygonArea(p1) >= totalArea * minAreaRatio &&
-          polygonArea(p2) >= totalArea * minAreaRatio &&
-          minInteriorAngleDeg(p1) >= 40 &&
-          minInteriorAngleDeg(p2) >= 40
-        ) {
-          pieces = [p1, p2, ...pieces.slice(1)];
-          splitDone = true;
-          break;
-        }
-      }
-
-      if (!splitDone) {
-        ok = false;
-        break;
-      }
-    }
-
-    if (ok && pieces.length === pieceCount) {
-      return pieces;
-    }
-  }
-
-  // Deterministic fallback dissection of the silhouette
-  const cut1 = clipPolygonHalfPlane(silhouette, 1, 0.25, 0.05, true);
-  const cut2 = clipPolygonHalfPlane(silhouette, 1, 0.25, 0.05, false);
-  const cut2a = clipPolygonHalfPlane(cut2, -0.2, 1, 0, true);
-  const cut2b = clipPolygonHalfPlane(cut2, -0.2, 1, 0, false);
-  const base = [cut1, cut2a, cut2b].filter((p) => p.length >= 3);
-  if (pieceCount === 4 && base[0]) {
-    const c1a = clipPolygonHalfPlane(base[0], 0.15, 1, 0.05, true);
-    const c1b = clipPolygonHalfPlane(base[0], 0.15, 1, 0.05, false);
-    if (c1a.length >= 3 && c1b.length >= 3) {
-      return [c1a, c1b, base[1], base[2]];
-    }
-  }
-  return base;
-}
-
-function distortPieceAspectRatio(verts: Point2D[], sx: number, sy: number): Point2D[] {
-  return centerPolygon(verts.map(([x, y]) => [x * sx, y * sy]));
-}
-
-function distortPieceShear(verts: Point2D[], shearK: number): Point2D[] {
-  return centerPolygon(verts.map(([x, y]) => [x + shearK * y, y]));
-}
-
-function distortPieceVertexShift(verts: Point2D[], idx: number, factor: number): Point2D[] {
-  const out = verts.map((v, i): Point2D =>
-    i === idx ? [v[0] * factor, v[1] * factor] : [v[0], v[1]]
-  );
-  return centerPolygon(out);
-}
-
-function generateVisualPuzzleItem(tier: number, difficulty: number, seed: number): SpatialItem {
-  const rng = new Rng(seed);
-  const pieceCount = tier >= 7 ? 4 : 3;
-  const eligible = SILHOUETTES.filter((s) => s.minTier <= tier);
-  const silhouetteSpec = rng.pick(eligible);
-
-  const rawPieces = partitionPolygon(silhouetteSpec.vertices, pieceCount, rng);
-
-  // Build canonical rotated solution pieces
-  const rotationAngles =
-    tier <= 3
-      ? [30, -45, 90, -60, 120, -90]
-      : [35, 72, 115, 148, 205, 250, 295, 325];
-
-  const solutionPieces: PuzzlePieceSpec[] = rawPieces.map((targetVerts, idx) => {
-    const centered = centerPolygon(targetVerts);
-    const rot = rng.pick(rotationAngles);
-    return {
-      vertices: rotatePolygon(centered, rot),
-      targetVertices: targetVerts,
-      rotationDeg: rot,
-      shade: idx % 4,
-    };
-  });
-
-  // Distortion severity scales subtly tighter on higher tiers
-  const scaleFactor = tier <= 3 ? 1.32 : tier <= 7 ? 1.24 : 1.18;
-  const shearAmount = tier <= 3 ? 0.44 : tier <= 7 ? 0.36 : 0.28;
-  const vertexScale = tier <= 3 ? 1.38 : tier <= 7 ? 1.28 : 1.21;
-
-  const makeDistractorOption = (
-    mutate: (piece: PuzzlePieceSpec, idx: number) => PuzzlePieceSpec
-  ): VisualPuzzleOption => ({
-    pieces: solutionPieces.map((p, idx) => mutate(p, idx)),
-  });
-
-  const idxA = 0;
-  const idxB = Math.min(1, solutionPieces.length - 1);
-  const idxC = Math.min(2, solutionPieces.length - 1);
-
-  const distractorEntries: { opt: VisualPuzzleOption; label: string }[] = [
-    {
-      opt: makeDistractorOption((p, idx) =>
-        idx === idxA
-          ? { ...p, vertices: rotatePolygon(distortPieceAspectRatio(centerPolygon(p.targetVertices), scaleFactor, 1 / scaleFactor), p.rotationDeg + 20) }
-          : { ...p, vertices: rotatePolygon(centerPolygon(p.targetVertices), p.rotationDeg + 35) }
-      ),
-      label: 'Scaled Aspect Ratio Distortion',
-    },
-    {
-      opt: makeDistractorOption((p, idx) =>
-        idx === idxB
-          ? { ...p, vertices: rotatePolygon(distortPieceShear(centerPolygon(p.targetVertices), shearAmount), p.rotationDeg - 25) }
-          : { ...p, vertices: rotatePolygon(centerPolygon(p.targetVertices), p.rotationDeg - 40) }
-      ),
-      label: 'Modified Edge Angle (Shear)',
-    },
-    {
-      opt: makeDistractorOption((p, idx) =>
-        idx === idxC
-          ? { ...p, vertices: rotatePolygon(distortPieceVertexShift(centerPolygon(p.targetVertices), 0, vertexScale), p.rotationDeg + 45) }
-          : { ...p, vertices: rotatePolygon(centerPolygon(p.targetVertices), p.rotationDeg + 15) }
-      ),
-      label: 'Altered Corner Proportion',
-    },
-    {
-      opt: makeDistractorOption((p, idx) =>
-        idx === idxA || idx === idxB
-          ? {
-              ...p,
-              vertices: rotatePolygon(
-                distortPieceAspectRatio(centerPolygon(p.targetVertices), 1 / scaleFactor, scaleFactor),
-                p.rotationDeg - 55
-              ),
-            }
-          : p
-      ),
-      label: 'Dual-Piece Aspect Mismatch',
-    },
-    {
-      opt: makeDistractorOption((p, idx) =>
-        idx === idxA
-          ? { ...p, vertices: rotatePolygon(distortPieceShear(centerPolygon(p.targetVertices), -shearAmount), p.rotationDeg + 70) }
-          : idx === idxC
-            ? { ...p, vertices: rotatePolygon(distortPieceVertexShift(centerPolygon(p.targetVertices), 1, 0.72), p.rotationDeg - 30) }
-            : p
-      ),
-      label: 'Compound Angle & Scale Lure',
-    },
-  ];
-
-  const allEntries: { opt: VisualPuzzleOption; label: string; isCorrect: boolean }[] = [
-    {
-      opt: { pieces: solutionPieces },
-      label: 'Exact Silhouette Partition',
-      isCorrect: true,
-    },
-    ...distractorEntries.map((d) => ({ ...d, isCorrect: false })),
-  ];
-
-  const shuffled = rng.shuffle(allEntries);
-  const correctIndex = shuffled.findIndex((e) => e.isCorrect);
-
-  const stimulus: VisualPuzzleStimulus = {
-    kind: 'visual_puzzle',
-    silhouetteName: silhouetteSpec.name,
-    silhouette: silhouetteSpec.vertices,
-    solutionPieces,
-    options: shuffled.map((e) => e.opt),
-  };
-
-  return {
-    id: `gv-vp-${tier}-${seed.toString(36)}`,
-    seed,
-    tier,
-    difficulty,
-    discrimination: Number((1.15 + tier * 0.05).toFixed(2)),
-    guessing: Number((1 / 6).toFixed(4)),
-    taskType: 'visual_puzzle',
-    subfactor: 'CF',
-    prompt: `Which set of ${pieceCount} rotated pieces reassembles cleanly into the target silhouette without overlap?`,
-    transformationSummary: [
-      `Target silhouette (${silhouetteSpec.name}) partitioned by exact cutting planes into ${pieceCount} non-overlapping polygons.`,
-      `Each piece in Option #${correctIndex + 1} is rigidly rotated in 2D while preserving exact edge angles and total area.`,
-      `Distractors introduce aspect-ratio scaling, affine edge-angle shear, or vertex shifts that prevent exact closure.`,
-    ],
-    stimulus,
-    correctIndex,
-    distractorTypes: shuffled.map((e) => e.label),
-  };
-}
-
-// ============================================================================
 // Public Unified Spatial Item Generator
 // ============================================================================
 const TASK_ROTATION_ORDER: SpatialTaskType[] = [
   'mental_rotation',
   'paper_folding',
   'cube_net',
-  'visual_puzzle',
 ];
 
 export function selectSpatialTaskForTrial(
@@ -1798,7 +1478,7 @@ export function selectSpatialTaskForTrial(
   seed: number
 ): SpatialTaskType {
   if (filter !== 'all') return filter;
-  // Balanced cycling across all 4 Gv paradigms with a deterministic seed offset
+  // Balanced cycling across all 3 Gv paradigms with a deterministic seed offset
   const offset = Math.abs(seed) % TASK_ROTATION_ORDER.length;
   return TASK_ROTATION_ORDER[(trialIndex + offset) % TASK_ROTATION_ORDER.length];
 }
@@ -1824,8 +1504,6 @@ export function generateSpatialItem(
       return generatePaperFoldingItem(tier, difficulty, seed);
     case 'cube_net':
       return generateCubeNetItem(tier, difficulty, seed);
-    case 'visual_puzzle':
-      return generateVisualPuzzleItem(tier, difficulty, seed);
   }
 }
 
@@ -1836,5 +1514,4 @@ export const SPATIAL_SUBFACTOR_META: Record<
   SR: { name: 'Spatial Relations (Mental Rotation)', code: 'SR', taskType: 'mental_rotation' },
   Vz_fold: { name: 'Visualization (Paper Folding)', code: 'Vz', taskType: 'paper_folding' },
   Vz_cube: { name: 'Visualization (Cube Unfolding)', code: 'Vz', taskType: 'cube_net' },
-  CF: { name: 'Closure Flexibility (Visual Puzzles)', code: 'CF / SS', taskType: 'visual_puzzle' },
 };

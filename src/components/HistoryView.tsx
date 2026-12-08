@@ -23,7 +23,6 @@ const DOMAIN_LABELS: Record<RuleFamily | SpatialTaskType, string> = {
   mental_rotation: `${SPATIAL_TASK_LABELS.mental_rotation.label} (SR)`,
   paper_folding: `${SPATIAL_TASK_LABELS.paper_folding.label} (Vz)`,
   cube_net: `${SPATIAL_TASK_LABELS.cube_net.label} (Vz)`,
-  visual_puzzle: `${SPATIAL_TASK_LABELS.visual_puzzle.label} (CF)`,
 };
 
 export function HistoryView({

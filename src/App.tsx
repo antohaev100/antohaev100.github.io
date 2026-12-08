@@ -231,8 +231,7 @@ export default function App() {
       const taskParam: SpatialTaskFilter =
         rawTask === 'mental_rotation' ||
         rawTask === 'paper_folding' ||
-        rawTask === 'cube_net' ||
-        rawTask === 'visual_puzzle'
+        rawTask === 'cube_net'
           ? rawTask
           : 'all';
 

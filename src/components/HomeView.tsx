@@ -20,7 +20,6 @@ const SPATIAL_PREVIEW_CYCLE: { type: SpatialTaskType; label: string }[] = [
   { type: 'mental_rotation', label: 'Mental Rotation (SR)' },
   { type: 'paper_folding', label: 'Paper Folding (Vz)' },
   { type: 'cube_net', label: 'Cube Unfolding (Vz)' },
-  { type: 'visual_puzzle', label: 'Form Board (CF)' },
 ];
 
 export function HomeView({

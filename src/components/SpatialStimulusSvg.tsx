@@ -7,11 +7,8 @@ import type {
   PaperFoldingOption,
   PaperFoldingStimulus,
   Point2D,
-  PuzzlePieceSpec,
   SpatialStimulus,
   Vec3,
-  VisualPuzzleOption,
-  VisualPuzzleStimulus,
 } from '../engine/types';
 
 // ============================================================================
@@ -765,114 +762,6 @@ export function IsometricCubeSvg({
 }
 
 // ============================================================================
-// 4. Visual Puzzles / Form Board Renderers (Uniform Scale Preservation)
-// ============================================================================
-const PIECE_FILLS = ['#e2e8f0', '#cbd5e1', '#dbeafe', '#ccfbf1'];
-
-export function VisualPuzzleStimulusSvg({
-  stimulus,
-  showSolutionOverlay = false,
-  compact = false,
-}: {
-  stimulus: VisualPuzzleStimulus;
-  showSolutionOverlay?: boolean;
-  compact?: boolean;
-}) {
-  const scale = 40;
-  const cx = 50;
-  const cy = 50;
-  const toPts = (verts: Point2D[]) =>
-    verts.map(([x, y]) => `${(cx + x * scale).toFixed(2)},${(cy + y * scale).toFixed(2)}`).join(' ');
-
-  return (
-    <svg
-      viewBox="0 0 100 100"
-      className={compact ? 'w-[108px] h-[108px] mx-auto' : 'w-[144px] h-[144px] mx-auto'}
-      role="img"
-      aria-label={`Target silhouette: ${stimulus.silhouetteName}`}
-    >
-      {showSolutionOverlay ? (
-        <>
-          {stimulus.solutionPieces.map((piece, idx) => (
-            <polygon
-              key={idx}
-              points={toPts(piece.targetVertices)}
-              fill={PIECE_FILLS[piece.shade % PIECE_FILLS.length]}
-              stroke="#1d4ed8"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-          ))}
-          <polygon
-            points={toPts(stimulus.silhouette)}
-            fill="none"
-            stroke="#0f172a"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
-        </>
-      ) : (
-        <polygon
-          points={toPts(stimulus.silhouette)}
-          fill="#1e293b"
-          stroke="#0f172a"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-      )}
-    </svg>
-  );
-}
-
-export function VisualPuzzleOptionSvg({
-  option,
-  className = 'w-full h-full',
-  label = 'Puzzle piece set option',
-}: {
-  option: VisualPuzzleOption;
-  className?: string;
-  label?: string;
-}) {
-  // Spacious non-overlapping layout with uniform constant scale so proportions & angles remain strictly comparable
-  const count = option.pieces.length;
-  const centers: Point2D[] =
-    count === 3
-      ? [
-          [32, 48],
-          [90, 48],
-          [148, 48],
-        ]
-      : [
-          [46, 26],
-          [134, 26],
-          [46, 70],
-          [134, 70],
-        ];
-  const scale = count === 3 ? 25 : 21;
-
-  return (
-    <svg viewBox="0 0 180 96" className={className} role="img" aria-label={label}>
-      {option.pieces.map((piece: PuzzlePieceSpec, idx: number) => {
-        const [cx, cy] = centers[idx % centers.length];
-        const pts = piece.vertices
-          .map(([x, y]) => `${(cx + x * scale).toFixed(2)},${(cy + y * scale).toFixed(2)}`)
-          .join(' ');
-        return (
-          <polygon
-            key={idx}
-            points={pts}
-            fill={PIECE_FILLS[piece.shade % PIECE_FILLS.length]}
-            stroke="#1e293b"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-        );
-      })}
-    </svg>
-  );
-}
-
-// ============================================================================
 // Unified Dispatchers for Stimulus & Individual Options
 // ============================================================================
 export function SpatialStimulusPlate({
@@ -899,14 +788,6 @@ export function SpatialStimulusPlate({
       return <PaperFoldingStimulusSvg stimulus={stimulus} compact={compact} />;
     case 'cube_net':
       return <CubeNetStimulusSvg stimulus={stimulus} compact={compact} />;
-    case 'visual_puzzle':
-      return (
-        <VisualPuzzleStimulusSvg
-          stimulus={stimulus}
-          showSolutionOverlay={showSolutionOverlay}
-          compact={compact}
-        />
-      );
   }
 }
 
@@ -945,14 +826,6 @@ export function SpatialOptionPlate({
           option={stimulus.options[optionIndex]}
           className={className}
           label={`Folded 3D cube option ${optionIndex + 1}`}
-        />
-      );
-    case 'visual_puzzle':
-      return (
-        <VisualPuzzleOptionSvg
-          option={stimulus.options[optionIndex]}
-          className={className}
-          label={`Form board option ${optionIndex + 1}`}
         />
       );
   }
