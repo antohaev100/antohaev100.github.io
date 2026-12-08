@@ -1,26 +1,72 @@
-export type AppRoute = 'intro' | 'assessment' | 'results' | 'methodology' | 'history' | 'privacy';
+import type { AssessmentBattery } from '../engine/types';
+
+export type AppRoute =
+  | 'home'
+  | 'matrix_intro'
+  | 'matrix_assessment'
+  | 'matrix_results'
+  | 'spatial_intro'
+  | 'spatial_assessment'
+  | 'spatial_results'
+  | 'methodology'
+  | 'history'
+  | 'privacy';
 
 interface TopBarProps {
   activeRoute: AppRoute;
+  activeBattery: AssessmentBattery;
   isAssessmentActive: boolean;
-  hasResults: boolean;
   onNavigate: (route: AppRoute) => void;
-  onStartNewAssessment: () => void;
+  onPrimaryAction: () => void;
 }
 
 export function TopBar({
   activeRoute,
+  activeBattery,
   isAssessmentActive,
-  hasResults,
   onNavigate,
-  onStartNewAssessment,
+  onPrimaryAction,
 }: TopBarProps) {
-  const navItems: { id: AppRoute; label: string }[] = [
-    { id: isAssessmentActive ? 'assessment' : 'intro', label: 'Assessment' },
-    ...(hasResults ? [{ id: 'results' as AppRoute, label: 'Report' }] : []),
-    { id: 'methodology', label: 'Methodology' },
-    { id: 'history', label: 'History' },
+  const navItems: { id: AppRoute; label: string; isActive: boolean }[] = [
+    {
+      id: 'home',
+      label: 'Home',
+      isActive: activeRoute === 'home',
+    },
+    {
+      id: isAssessmentActive && activeBattery === 'matrix' ? 'matrix_assessment' : 'matrix_intro',
+      label: 'Matrices',
+      isActive:
+        activeRoute === 'matrix_intro' ||
+        activeRoute === 'matrix_assessment' ||
+        activeRoute === 'matrix_results',
+    },
+    {
+      id: isAssessmentActive && activeBattery === 'spatial' ? 'spatial_assessment' : 'spatial_intro',
+      label: 'Spatial',
+      isActive:
+        activeRoute === 'spatial_intro' ||
+        activeRoute === 'spatial_assessment' ||
+        activeRoute === 'spatial_results',
+    },
+    {
+      id: 'methodology',
+      label: 'Methodology',
+      isActive: activeRoute === 'methodology',
+    },
+    {
+      id: 'history',
+      label: 'History',
+      isActive: activeRoute === 'history',
+    },
   ];
+
+  const ctaDesktop = isAssessmentActive
+    ? 'Restart Test'
+    : activeRoute === 'spatial_intro' || activeRoute === 'spatial_results'
+      ? 'Begin Spatial'
+      : 'Begin Assessment';
+  const ctaMobile = isAssessmentActive ? 'Restart' : 'Begin';
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
@@ -28,47 +74,49 @@ export function TopBar({
         {/* Zone 1: Single-element brand wordmark */}
         <button
           type="button"
-          onClick={() => onNavigate(isAssessmentActive ? 'assessment' : 'intro')}
+          onClick={() => onNavigate('home')}
           className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
         >
           {__APP_NAME__}
         </button>
 
         {/* Zone 2: Clean single-line text navigation */}
-        <nav aria-label="Primary" className="flex items-center gap-3 sm:gap-7 text-xs sm:text-sm font-medium min-w-0">
-          {navItems.map((item) => {
-            const isCurrent =
-              activeRoute === item.id ||
-              (item.label === 'Assessment' &&
-                (activeRoute === 'intro' || activeRoute === 'assessment'));
-            return (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => onNavigate(item.id)}
-                className={`whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm ${
-                  isCurrent
-                    ? 'text-slate-900 border-blue-700'
-                    : 'text-slate-500 border-transparent hover:text-slate-900'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
+        <nav
+          aria-label="Primary"
+          className="flex items-center gap-2.5 sm:gap-6 text-[11px] sm:text-sm font-medium min-w-0"
+        >
+          {navItems.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => onNavigate(item.id)}
+              className={`${item.id === 'home' ? 'hidden sm:inline-flex' : 'inline-flex'} whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm ${
+                item.isActive
+                  ? 'text-slate-900 border-blue-700'
+                  : 'text-slate-500 border-transparent hover:text-slate-900'
+              }`}
+            >
+              {item.label === 'Methodology' ? (
+                <>
+                  <span className="sm:hidden">Method</span>
+                  <span className="hidden sm:inline">Methodology</span>
+                </>
+              ) : (
+                item.label
+              )}
+            </button>
+          ))}
         </nav>
 
         {/* Zone 3: Single primary CTA */}
         <div className="shrink-0">
           <button
             type="button"
-            onClick={onStartNewAssessment}
+            onClick={onPrimaryAction}
             className="px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           >
-            <span className="sm:hidden">{isAssessmentActive ? 'Restart' : 'Begin'}</span>
-            <span className="hidden sm:inline">
-              {isAssessmentActive ? 'Restart Test' : 'Begin Assessment'}
-            </span>
+            <span className="sm:hidden">{ctaMobile}</span>
+            <span className="hidden sm:inline">{ctaDesktop}</span>
           </button>
         </div>
       </div>

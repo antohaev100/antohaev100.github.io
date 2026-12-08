@@ -2,10 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { AdBanner } from './components/AdBanner';
 import { AssessmentView } from './components/AssessmentView';
 import { HistoryView } from './components/HistoryView';
+import { HomeView } from './components/HomeView';
 import { IntroView } from './components/IntroView';
 import { MethodologyView } from './components/MethodologyView';
 import { PrivacyView } from './components/PrivacyView';
 import { ResultsView } from './components/ResultsView';
+import { SpatialAssessmentView } from './components/SpatialAssessmentView';
+import { SpatialIntroView } from './components/SpatialIntroView';
+import { SpatialResultsView } from './components/SpatialResultsView';
 import { TopBar, type AppRoute } from './components/TopBar';
 import { generateMatrixItem, serializeCell } from './engine/matrixGenerator';
 import {
@@ -15,14 +19,19 @@ import {
   iqToTheta,
   selectNextTargetDifficulty,
 } from './engine/psychometrics';
+import { generateSpatialItem, selectSpatialTaskForTrial } from './engine/spatialGenerator';
 import type {
   AbilityEstimate,
+  AssessmentBattery,
   AssessmentLength,
   AssessmentMode,
   MatrixCellSpec,
   MatrixItem,
   ResponseFormat,
   SavedSession,
+  SpatialItem,
+  SpatialTaskFilter,
+  SpatialTrialRecord,
   TrialRecord,
 } from './engine/types';
 
@@ -41,7 +50,7 @@ function loadSavedSessions(): SavedSession[] {
 
 function persistSessions(sessions: SavedSession[]): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.slice(0, 30)));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.slice(0, 40)));
   } catch {
     // Ignore storage quota or privacy-mode errors gracefully
   }
@@ -73,32 +82,54 @@ function shouldCompleteSession(
 }
 
 export default function App() {
-  const [route, setRoute] = useState<AppRoute>('intro');
+  const [route, setRoute] = useState<AppRoute>('home');
+  const [activeBattery, setActiveBattery] = useState<AssessmentBattery>('matrix');
+  const [methodologyTab, setMethodologyTab] = useState<AssessmentBattery>('matrix');
+
+  // Shared configuration preferences
   const [selectedLength, setSelectedLength] = useState<AssessmentLength>(18);
   const [selectedMode, setSelectedMode] = useState<AssessmentMode>('standard');
   const [responseFormat, setResponseFormat] = useState<ResponseFormat>('choices');
+  const [spatialTaskFilter, setSpatialTaskFilter] = useState<SpatialTaskFilter>('all');
   const [hideTelemetry, setHideTelemetry] = useState<boolean>(false);
   const [startingIq, setStartingIq] = useState<number>(100);
   const [targetSeIq, setTargetSeIq] = useState<number>(4);
 
-  // Active assessment session state
+  // Active session shared psychometric state
   const [isActive, setIsActive] = useState<boolean>(false);
   const [sessionLength, setSessionLength] = useState<AssessmentLength>(18);
   const [sessionMode, setSessionMode] = useState<AssessmentMode>('standard');
   const [sessionFormat, setSessionFormat] = useState<ResponseFormat>('choices');
+  const [sessionSpatialFilter, setSessionSpatialFilter] = useState<SpatialTaskFilter>('all');
+  const [sessionSeedBase, setSessionSeedBase] = useState<number>(1);
   const [sessionHideTelemetry, setSessionHideTelemetry] = useState<boolean>(false);
   const [sessionStartingTheta, setSessionStartingTheta] = useState<number>(0);
   const [sessionTargetSeIq, setSessionTargetSeIq] = useState<number>(4);
-  const [currentItem, setCurrentItem] = useState<MatrixItem | null>(null);
-  const [trials, setTrials] = useState<TrialRecord[]>([]);
   const [estimate, setEstimate] = useState<AbilityEstimate>(() => createInitialEstimate());
   const [lastIqDelta, setLastIqDelta] = useState<number | null>(null);
-  const [pendingReviewTrial, setPendingReviewTrial] = useState<TrialRecord | null>(null);
 
-  // Completed history
+  // Matrix (Gf) session items & trials
+  const [currentMatrixItem, setCurrentMatrixItem] = useState<MatrixItem | null>(null);
+  const [matrixTrials, setMatrixTrials] = useState<TrialRecord[]>([]);
+  const [pendingMatrixReview, setPendingMatrixReview] = useState<TrialRecord | null>(null);
+
+  // Visual-Spatial (Gv) session items & trials
+  const [currentSpatialItem, setCurrentSpatialItem] = useState<SpatialItem | null>(null);
+  const [spatialTrials, setSpatialTrials] = useState<SpatialTrialRecord[]>([]);
+  const [pendingSpatialReview, setPendingSpatialReview] = useState<SpatialTrialRecord | null>(null);
+
+  // Completed history across both batteries
   const [history, setHistory] = useState<SavedSession[]>(() => loadSavedSessions());
 
-  const startSession = useCallback(
+  // Always reset scroll position when navigating between views
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [route]);
+
+  // =========================================================================
+  // Start Matrix (Gf) Session
+  // =========================================================================
+  const startMatrixSession = useCallback(
     (
       lengthOverride?: AssessmentLength,
       modeOverride?: AssessmentMode,
@@ -114,6 +145,7 @@ export default function App() {
       const firstTargetDifficulty = selectNextTargetDifficulty(initialEst.theta, [], startTheta);
       const firstItem = generateMatrixItem(firstTargetDifficulty, makeFreshSeed(1));
 
+      setActiveBattery('matrix');
       setSessionLength(len);
       setSessionMode(mode);
       setSessionFormat(fmt);
@@ -121,20 +153,67 @@ export default function App() {
       setSessionStartingTheta(startTheta);
       setSessionTargetSeIq(targetSeIq);
       setEstimate(initialEst);
-      setTrials([]);
+      setMatrixTrials([]);
+      setSpatialTrials([]);
       setLastIqDelta(null);
-      setPendingReviewTrial(null);
-      setCurrentItem(firstItem);
+      setPendingMatrixReview(null);
+      setPendingSpatialReview(null);
+      setCurrentMatrixItem(firstItem);
+      setCurrentSpatialItem(null);
       setIsActive(true);
-      setRoute('assessment');
+      setRoute('matrix_assessment');
     },
     [selectedLength, selectedMode, responseFormat, hideTelemetry, startingIq, targetSeIq]
   );
 
-  // Support ?autostart=1 (& optional ?mode=practice&length=12|unlimited|confidence&iq=130&format=builder)
+  // =========================================================================
+  // Start Visual-Spatial (Gv) Session
+  // =========================================================================
+  const startSpatialSession = useCallback(
+    (
+      lengthOverride?: AssessmentLength,
+      modeOverride?: AssessmentMode,
+      iqOverride?: number,
+      filterOverride?: SpatialTaskFilter
+    ) => {
+      const len = lengthOverride ?? selectedLength;
+      const mode = modeOverride ?? selectedMode;
+      const filter = filterOverride ?? spatialTaskFilter;
+      const startIq = Math.max(55, Math.min(160, Math.round(iqOverride ?? startingIq)));
+      const startTheta = iqToTheta(startIq);
+      const initialEst = createInitialEstimate(startIq);
+      const firstTargetDifficulty = selectNextTargetDifficulty(initialEst.theta, [], startTheta);
+      const baseSeed = makeFreshSeed(31);
+      const firstTask = selectSpatialTaskForTrial(0, filter, baseSeed);
+      const firstItem = generateSpatialItem(firstTargetDifficulty, baseSeed, firstTask);
+
+      setActiveBattery('spatial');
+      setSessionLength(len);
+      setSessionMode(mode);
+      setSessionSpatialFilter(filter);
+      setSessionSeedBase(baseSeed);
+      setSessionHideTelemetry(mode === 'standard' ? hideTelemetry : false);
+      setSessionStartingTheta(startTheta);
+      setSessionTargetSeIq(targetSeIq);
+      setEstimate(initialEst);
+      setSpatialTrials([]);
+      setMatrixTrials([]);
+      setLastIqDelta(null);
+      setPendingSpatialReview(null);
+      setPendingMatrixReview(null);
+      setCurrentSpatialItem(firstItem);
+      setCurrentMatrixItem(null);
+      setIsActive(true);
+      setRoute('spatial_assessment');
+    },
+    [selectedLength, selectedMode, spatialTaskFilter, hideTelemetry, startingIq, targetSeIq]
+  );
+
+  // Support ?autostart=1 (& optional ?battery=gv|matrix&mode=practice&length=12|unlimited|confidence&iq=130&format=builder&task=mental_rotation|paper_folding|cube_net|visual_puzzle)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
+      const batteryParam = params.get('battery') === 'gv' || params.get('battery') === 'spatial' ? 'spatial' : 'matrix';
       const modeParam = params.get('mode') === 'practice' ? 'practice' : 'standard';
       const fmtParam: ResponseFormat = params.get('format') === 'builder' ? 'builder' : 'choices';
       const rawLen = params.get('length');
@@ -148,17 +227,35 @@ export default function App() {
       const iqRaw = Number(params.get('iq'));
       const iqParam =
         Number.isFinite(iqRaw) && iqRaw >= 55 && iqRaw <= 160 ? Math.round(iqRaw) : 100;
+      const rawTask = params.get('task');
+      const taskParam: SpatialTaskFilter =
+        rawTask === 'mental_rotation' ||
+        rawTask === 'paper_folding' ||
+        rawTask === 'cube_net' ||
+        rawTask === 'visual_puzzle'
+          ? rawTask
+          : 'all';
+
       setSelectedMode(modeParam);
       setResponseFormat(fmtParam);
       setSelectedLength(lenParam);
       setStartingIq(iqParam);
-      startSession(lenParam, modeParam, iqParam, fmtParam);
+      setSpatialTaskFilter(taskParam);
+
+      if (batteryParam === 'spatial') {
+        startSpatialSession(lenParam, modeParam, iqParam, taskParam);
+      } else {
+        startMatrixSession(lenParam, modeParam, iqParam, fmtParam);
+      }
     }
     // Run once on initial mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const finalizeSession = useCallback(
+  // =========================================================================
+  // Finalize Matrix Session
+  // =========================================================================
+  const finalizeMatrixSession = useCallback(
     (
       finalTrials: TrialRecord[],
       finalEst: AbilityEstimate,
@@ -167,8 +264,8 @@ export default function App() {
       fmt: ResponseFormat = sessionFormat
     ) => {
       setIsActive(false);
-      setPendingReviewTrial(null);
-      setRoute('results');
+      setPendingMatrixReview(null);
+      setRoute('matrix_results');
 
       if (finalTrials.length > 0) {
         const totalItemsCount =
@@ -176,6 +273,7 @@ export default function App() {
         const record: SavedSession = {
           id: `sess-${Date.now().toString(36)}`,
           completedAt: new Date().toISOString(),
+          battery: 'matrix',
           mode,
           responseFormat: fmt,
           totalItems: totalItemsCount,
@@ -203,21 +301,71 @@ export default function App() {
     [sessionFormat]
   );
 
-  const recordSubmittedTrial = useCallback(
-    (selectedIndex: number, elapsedMs: number, isCorrect: boolean, builtCell?: MatrixCellSpec) => {
-      if (!currentItem || pendingReviewTrial) return;
+  // =========================================================================
+  // Finalize Spatial (Gv) Session
+  // =========================================================================
+  const finalizeSpatialSession = useCallback(
+    (
+      finalTrials: SpatialTrialRecord[],
+      finalEst: AbilityEstimate,
+      mode: AssessmentMode,
+      lengthMode: AssessmentLength
+    ) => {
+      setIsActive(false);
+      setPendingSpatialReview(null);
+      setRoute('spatial_results');
 
-      const guessingForItem = builtCell ? 0.01 : currentItem.guessing;
+      if (finalTrials.length > 0) {
+        const totalItemsCount =
+          typeof lengthMode === 'number' ? lengthMode : finalTrials.length;
+        const record: SavedSession = {
+          id: `gv-${Date.now().toString(36)}`,
+          completedAt: new Date().toISOString(),
+          battery: 'spatial',
+          mode,
+          totalItems: totalItemsCount,
+          answeredItems: finalTrials.length,
+          correctCount: finalTrials.filter((t) => t.isCorrect).length,
+          finalEstimate: finalEst,
+          medianTimeMs: computeMedian(finalTrials.map((t) => t.responseTimeMs)),
+          trials: finalTrials.map((t) => ({
+            trialNumber: t.trialNumber,
+            tier: t.item.tier,
+            difficulty: t.item.difficulty,
+            ruleFamily: t.item.taskType,
+            isCorrect: t.isCorrect,
+            iqAfter: t.iqAfter,
+            responseTimeMs: t.responseTimeMs,
+          })),
+        };
+        setHistory((prev) => {
+          const next = [record, ...prev];
+          persistSessions(next);
+          return next;
+        });
+      }
+    },
+    []
+  );
+
+  // =========================================================================
+  // Matrix Trial Handlers
+  // =========================================================================
+  const recordMatrixTrial = useCallback(
+    (selectedIndex: number, elapsedMs: number, isCorrect: boolean, builtCell?: MatrixCellSpec) => {
+      if (!currentMatrixItem || pendingMatrixReview) return;
+
+      const guessingForItem = builtCell ? 0.01 : currentMatrixItem.guessing;
       const observations = [
-        ...trials.map((t) => ({
+        ...matrixTrials.map((t) => ({
           a: t.item.discrimination,
           b: t.item.difficulty,
           c: t.builtCell ? 0.01 : t.item.guessing,
           isCorrect: t.isCorrect,
         })),
         {
-          a: currentItem.discrimination,
-          b: currentItem.difficulty,
+          a: currentMatrixItem.discrimination,
+          b: currentMatrixItem.difficulty,
           c: guessingForItem,
           isCorrect,
         },
@@ -225,8 +373,8 @@ export default function App() {
 
       const nextEstimate = estimateAbilityEAP(observations, sessionStartingTheta);
       const trialRecord: TrialRecord = {
-        trialNumber: trials.length + 1,
-        item: currentItem,
+        trialNumber: matrixTrials.length + 1,
+        item: currentMatrixItem,
         selectedIndex,
         builtCell,
         isCorrect,
@@ -239,18 +387,18 @@ export default function App() {
         percentileAfter: nextEstimate.percentile,
       };
 
-      const nextTrials = [...trials, trialRecord];
-      setTrials(nextTrials);
+      const nextTrials = [...matrixTrials, trialRecord];
+      setMatrixTrials(nextTrials);
       setEstimate(nextEstimate);
       setLastIqDelta(nextEstimate.iq - estimate.iq);
 
       if (sessionMode === 'practice') {
-        setPendingReviewTrial(trialRecord);
+        setPendingMatrixReview(trialRecord);
         return;
       }
 
       if (shouldCompleteSession(nextTrials.length, nextEstimate, sessionLength, sessionTargetSeIq)) {
-        finalizeSession(nextTrials, nextEstimate, sessionMode, sessionLength, sessionFormat);
+        finalizeMatrixSession(nextTrials, nextEstimate, sessionMode, sessionLength, sessionFormat);
         return;
       }
 
@@ -264,88 +412,236 @@ export default function App() {
         sessionStartingTheta
       );
       const nextItem = generateMatrixItem(nextTargetB, makeFreshSeed(nextTrials.length + 1));
-      setCurrentItem(nextItem);
+      setCurrentMatrixItem(nextItem);
     },
     [
-      currentItem,
-      pendingReviewTrial,
-      trials,
+      currentMatrixItem,
+      pendingMatrixReview,
+      matrixTrials,
       estimate,
       sessionMode,
       sessionFormat,
       sessionLength,
       sessionStartingTheta,
       sessionTargetSeIq,
-      finalizeSession,
+      finalizeMatrixSession,
     ]
   );
 
-  const handleSubmitAnswer = useCallback(
+  const handleSubmitMatrixAnswer = useCallback(
     (selectedIndex: number, elapsedMs: number) => {
-      if (!currentItem) return;
-      const isCorrect = selectedIndex === currentItem.correctIndex;
-      recordSubmittedTrial(selectedIndex, elapsedMs, isCorrect);
+      if (!currentMatrixItem) return;
+      const isCorrect = selectedIndex === currentMatrixItem.correctIndex;
+      recordMatrixTrial(selectedIndex, elapsedMs, isCorrect);
     },
-    [currentItem, recordSubmittedTrial]
+    [currentMatrixItem, recordMatrixTrial]
   );
 
-  const handleSubmitBuiltAnswer = useCallback(
+  const handleSubmitBuiltMatrixAnswer = useCallback(
     (builtCell: MatrixCellSpec, elapsedMs: number) => {
-      if (!currentItem) return;
-      const isCorrect = serializeCell(builtCell) === serializeCell(currentItem.cells[8]);
-      recordSubmittedTrial(-1, elapsedMs, isCorrect, builtCell);
+      if (!currentMatrixItem) return;
+      const isCorrect = serializeCell(builtCell) === serializeCell(currentMatrixItem.cells[8]);
+      recordMatrixTrial(-1, elapsedMs, isCorrect, builtCell);
     },
-    [currentItem, recordSubmittedTrial]
+    [currentMatrixItem, recordMatrixTrial]
   );
 
-  const handleAdvanceFromPractice = useCallback(() => {
-    if (!pendingReviewTrial) return;
+  const handleAdvanceMatrixPractice = useCallback(() => {
+    if (!pendingMatrixReview) return;
 
-    if (shouldCompleteSession(trials.length, estimate, sessionLength, sessionTargetSeIq)) {
-      finalizeSession(trials, estimate, sessionMode, sessionLength);
+    if (shouldCompleteSession(matrixTrials.length, estimate, sessionLength, sessionTargetSeIq)) {
+      finalizeMatrixSession(matrixTrials, estimate, sessionMode, sessionLength);
       return;
     }
 
     const nextTargetB = selectNextTargetDifficulty(
       estimate.theta,
-      trials.map((t) => ({
+      matrixTrials.map((t) => ({
         isCorrect: t.isCorrect,
         difficulty: t.item.difficulty,
         responseTimeMs: t.responseTimeMs,
       })),
       sessionStartingTheta
     );
-    const nextItem = generateMatrixItem(nextTargetB, makeFreshSeed(trials.length + 1));
-    setPendingReviewTrial(null);
-    setCurrentItem(nextItem);
+    const nextItem = generateMatrixItem(nextTargetB, makeFreshSeed(matrixTrials.length + 1));
+    setPendingMatrixReview(null);
+    setCurrentMatrixItem(nextItem);
   }, [
-    pendingReviewTrial,
-    trials,
+    pendingMatrixReview,
+    matrixTrials,
     sessionLength,
     sessionTargetSeIq,
     estimate,
     sessionMode,
     sessionStartingTheta,
-    finalizeSession,
+    finalizeMatrixSession,
   ]);
 
-  const handleFinishEarly = useCallback(() => {
-    if (trials.length === 0) {
-      setIsActive(false);
-      setRoute('intro');
+  // =========================================================================
+  // Spatial (Gv) Trial Handlers
+  // =========================================================================
+  const handleSubmitSpatialAnswer = useCallback(
+    (selectedIndex: number, elapsedMs: number) => {
+      if (!currentSpatialItem || pendingSpatialReview) return;
+      const isCorrect = selectedIndex === currentSpatialItem.correctIndex;
+
+      const observations = [
+        ...spatialTrials.map((t) => ({
+          a: t.item.discrimination,
+          b: t.item.difficulty,
+          c: t.item.guessing,
+          isCorrect: t.isCorrect,
+        })),
+        {
+          a: currentSpatialItem.discrimination,
+          b: currentSpatialItem.difficulty,
+          c: currentSpatialItem.guessing,
+          isCorrect,
+        },
+      ];
+
+      const nextEstimate = estimateAbilityEAP(observations, sessionStartingTheta);
+      const trialRecord: SpatialTrialRecord = {
+        trialNumber: spatialTrials.length + 1,
+        item: currentSpatialItem,
+        selectedIndex,
+        isCorrect,
+        responseTimeMs: elapsedMs,
+        thetaBefore: estimate.theta,
+        thetaAfter: nextEstimate.theta,
+        seAfter: nextEstimate.se,
+        iqBefore: estimate.iq,
+        iqAfter: nextEstimate.iq,
+        percentileAfter: nextEstimate.percentile,
+      };
+
+      const nextTrials = [...spatialTrials, trialRecord];
+      setSpatialTrials(nextTrials);
+      setEstimate(nextEstimate);
+      setLastIqDelta(nextEstimate.iq - estimate.iq);
+
+      if (sessionMode === 'practice') {
+        setPendingSpatialReview(trialRecord);
+        return;
+      }
+
+      if (shouldCompleteSession(nextTrials.length, nextEstimate, sessionLength, sessionTargetSeIq)) {
+        finalizeSpatialSession(nextTrials, nextEstimate, sessionMode, sessionLength);
+        return;
+      }
+
+      const nextTargetB = selectNextTargetDifficulty(
+        nextEstimate.theta,
+        nextTrials.map((t) => ({
+          isCorrect: t.isCorrect,
+          difficulty: t.item.difficulty,
+          responseTimeMs: t.responseTimeMs,
+        })),
+        sessionStartingTheta
+      );
+      const nextTask = selectSpatialTaskForTrial(
+        nextTrials.length,
+        sessionSpatialFilter,
+        sessionSeedBase
+      );
+      const nextItem = generateSpatialItem(
+        nextTargetB,
+        makeFreshSeed(nextTrials.length + 37),
+        nextTask
+      );
+      setCurrentSpatialItem(nextItem);
+    },
+    [
+      currentSpatialItem,
+      pendingSpatialReview,
+      spatialTrials,
+      estimate,
+      sessionMode,
+      sessionLength,
+      sessionStartingTheta,
+      sessionTargetSeIq,
+      sessionSpatialFilter,
+      sessionSeedBase,
+      finalizeSpatialSession,
+    ]
+  );
+
+  const handleAdvanceSpatialPractice = useCallback(() => {
+    if (!pendingSpatialReview) return;
+
+    if (shouldCompleteSession(spatialTrials.length, estimate, sessionLength, sessionTargetSeIq)) {
+      finalizeSpatialSession(spatialTrials, estimate, sessionMode, sessionLength);
       return;
     }
-    finalizeSession(trials, estimate, sessionMode, sessionLength);
-  }, [trials, estimate, sessionMode, sessionLength, finalizeSession]);
+
+    const nextTargetB = selectNextTargetDifficulty(
+      estimate.theta,
+      spatialTrials.map((t) => ({
+        isCorrect: t.isCorrect,
+        difficulty: t.item.difficulty,
+        responseTimeMs: t.responseTimeMs,
+      })),
+      sessionStartingTheta
+    );
+    const nextTask = selectSpatialTaskForTrial(
+      spatialTrials.length,
+      sessionSpatialFilter,
+      sessionSeedBase
+    );
+    const nextItem = generateSpatialItem(
+      nextTargetB,
+      makeFreshSeed(spatialTrials.length + 37),
+      nextTask
+    );
+    setPendingSpatialReview(null);
+    setCurrentSpatialItem(nextItem);
+  }, [
+    pendingSpatialReview,
+    spatialTrials,
+    sessionLength,
+    sessionTargetSeIq,
+    estimate,
+    sessionMode,
+    sessionStartingTheta,
+    sessionSpatialFilter,
+    sessionSeedBase,
+    finalizeSpatialSession,
+  ]);
+
+  // =========================================================================
+  // Early Finish / Exit / History Handlers
+  // =========================================================================
+  const handleFinishMatrixEarly = useCallback(() => {
+    if (matrixTrials.length === 0) {
+      setIsActive(false);
+      setRoute('matrix_intro');
+      return;
+    }
+    finalizeMatrixSession(matrixTrials, estimate, sessionMode, sessionLength);
+  }, [matrixTrials, estimate, sessionMode, sessionLength, finalizeMatrixSession]);
+
+  const handleFinishSpatialEarly = useCallback(() => {
+    if (spatialTrials.length === 0) {
+      setIsActive(false);
+      setRoute('spatial_intro');
+      return;
+    }
+    finalizeSpatialSession(spatialTrials, estimate, sessionMode, sessionLength);
+  }, [spatialTrials, estimate, sessionMode, sessionLength, finalizeSpatialSession]);
 
   const handleExitAssessment = useCallback(() => {
+    const returnRoute: AppRoute =
+      activeBattery === 'spatial' ? 'spatial_intro' : 'matrix_intro';
     setIsActive(false);
-    setPendingReviewTrial(null);
-    setCurrentItem(null);
-    setTrials([]);
+    setPendingMatrixReview(null);
+    setPendingSpatialReview(null);
+    setCurrentMatrixItem(null);
+    setCurrentSpatialItem(null);
+    setMatrixTrials([]);
+    setSpatialTrials([]);
     setLastIqDelta(null);
-    setRoute('intro');
-  }, []);
+    setRoute(returnRoute);
+  }, [activeBattery]);
 
   const handleDeleteSession = useCallback((id: string) => {
     setHistory((prev) => {
@@ -373,20 +669,49 @@ export default function App() {
     });
   }, []);
 
-  const hasResults = !isActive && trials.length > 0;
+  const handleTopBarPrimaryAction = useCallback(() => {
+    if (
+      route === 'spatial_intro' ||
+      route === 'spatial_assessment' ||
+      route === 'spatial_results' ||
+      (isActive && activeBattery === 'spatial')
+    ) {
+      startSpatialSession();
+    } else {
+      startMatrixSession();
+    }
+  }, [route, isActive, activeBattery, startMatrixSession, startSpatialSession]);
+
+  const isInActiveAssessmentView =
+    route === 'matrix_assessment' || route === 'spatial_assessment';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <TopBar
         activeRoute={route}
+        activeBattery={activeBattery}
         isAssessmentActive={isActive}
-        hasResults={hasResults}
         onNavigate={(r) => setRoute(r)}
-        onStartNewAssessment={() => startSession()}
+        onPrimaryAction={handleTopBarPrimaryAction}
       />
 
       <div className="flex-1">
-        {route === 'intro' && (
+        {route === 'home' && (
+          <HomeView
+            recentSessions={history}
+            onSelectMatrix={() => setRoute('matrix_intro')}
+            onQuickStartMatrix={() => startMatrixSession(18, 'standard')}
+            onSelectSpatial={() => setRoute('spatial_intro')}
+            onQuickStartSpatial={() => startSpatialSession(18, 'standard')}
+            onOpenMethodology={() => {
+              setMethodologyTab('matrix');
+              setRoute('methodology');
+            }}
+            onOpenHistory={() => setRoute('history')}
+          />
+        )}
+
+        {route === 'matrix_intro' && (
           <IntroView
             selectedLength={selectedLength}
             selectedMode={selectedMode}
@@ -400,12 +725,16 @@ export default function App() {
             onChangeHideTelemetry={setHideTelemetry}
             onChangeStartingIq={setStartingIq}
             onChangeTargetSeIq={setTargetSeIq}
-            onStart={() => startSession()}
-            onOpenMethodology={() => setRoute('methodology')}
+            onStart={() => startMatrixSession()}
+            onOpenMethodology={() => {
+              setMethodologyTab('matrix');
+              setRoute('methodology');
+            }}
+            onBackHome={() => setRoute('home')}
           />
         )}
 
-        {route === 'assessment' && currentItem && (
+        {route === 'matrix_assessment' && currentMatrixItem && (
           <AssessmentView
             mode={sessionMode}
             responseFormat={sessionFormat}
@@ -413,33 +742,97 @@ export default function App() {
             lengthMode={sessionLength}
             totalItems={typeof sessionLength === 'number' ? sessionLength : null}
             targetSeIq={sessionTargetSeIq}
-            currentItemIndex={pendingReviewTrial ? trials.length - 1 : trials.length}
-            currentItem={currentItem}
+            currentItemIndex={pendingMatrixReview ? matrixTrials.length - 1 : matrixTrials.length}
+            currentItem={currentMatrixItem}
             estimate={estimate}
-            trials={trials}
+            trials={matrixTrials}
             lastIqDelta={lastIqDelta}
-            pendingReviewTrial={pendingReviewTrial}
-            onSubmitAnswer={handleSubmitAnswer}
-            onSubmitBuiltAnswer={handleSubmitBuiltAnswer}
-            onAdvanceFromPractice={handleAdvanceFromPractice}
-            onFinishEarly={handleFinishEarly}
+            pendingReviewTrial={pendingMatrixReview}
+            onSubmitAnswer={handleSubmitMatrixAnswer}
+            onSubmitBuiltAnswer={handleSubmitBuiltMatrixAnswer}
+            onAdvanceFromPractice={handleAdvanceMatrixPractice}
+            onFinishEarly={handleFinishMatrixEarly}
             onExit={handleExitAssessment}
           />
         )}
 
-        {route === 'results' && (
+        {route === 'matrix_results' && (
           <ResultsView
             mode={sessionMode}
-            totalPlannedItems={typeof sessionLength === 'number' ? sessionLength : trials.length}
+            totalPlannedItems={
+              typeof sessionLength === 'number' ? sessionLength : matrixTrials.length
+            }
             estimate={estimate}
-            trials={trials}
-            onStartNewAssessment={() => startSession()}
+            trials={matrixTrials}
+            onStartNewAssessment={() => startMatrixSession()}
+            onOpenHistory={() => setRoute('history')}
+          />
+        )}
+
+        {route === 'spatial_intro' && (
+          <SpatialIntroView
+            selectedLength={selectedLength}
+            selectedMode={selectedMode}
+            selectedTaskFilter={spatialTaskFilter}
+            hideTelemetry={hideTelemetry}
+            startingIq={startingIq}
+            targetSeIq={targetSeIq}
+            onChangeLength={setSelectedLength}
+            onChangeMode={setSelectedMode}
+            onChangeTaskFilter={setSpatialTaskFilter}
+            onChangeHideTelemetry={setHideTelemetry}
+            onChangeStartingIq={setStartingIq}
+            onChangeTargetSeIq={setTargetSeIq}
+            onStart={() => startSpatialSession()}
+            onOpenMethodology={() => {
+              setMethodologyTab('spatial');
+              setRoute('methodology');
+            }}
+            onBackHome={() => setRoute('home')}
+          />
+        )}
+
+        {route === 'spatial_assessment' && currentSpatialItem && (
+          <SpatialAssessmentView
+            mode={sessionMode}
+            hideTelemetry={sessionHideTelemetry}
+            lengthMode={sessionLength}
+            totalItems={typeof sessionLength === 'number' ? sessionLength : null}
+            targetSeIq={sessionTargetSeIq}
+            currentItemIndex={
+              pendingSpatialReview ? spatialTrials.length - 1 : spatialTrials.length
+            }
+            currentItem={currentSpatialItem}
+            estimate={estimate}
+            trials={spatialTrials}
+            lastIqDelta={lastIqDelta}
+            pendingReviewTrial={pendingSpatialReview}
+            onSubmitAnswer={handleSubmitSpatialAnswer}
+            onAdvanceFromPractice={handleAdvanceSpatialPractice}
+            onFinishEarly={handleFinishSpatialEarly}
+            onExit={handleExitAssessment}
+          />
+        )}
+
+        {route === 'spatial_results' && (
+          <SpatialResultsView
+            mode={sessionMode}
+            totalPlannedItems={
+              typeof sessionLength === 'number' ? sessionLength : spatialTrials.length
+            }
+            estimate={estimate}
+            trials={spatialTrials}
+            onStartNewAssessment={() => startSpatialSession()}
             onOpenHistory={() => setRoute('history')}
           />
         )}
 
         {route === 'methodology' && (
-          <MethodologyView onStartAssessment={() => startSession()} />
+          <MethodologyView
+            initialTab={methodologyTab}
+            onStartMatrixAssessment={() => startMatrixSession()}
+            onStartSpatialAssessment={() => startSpatialSession()}
+          />
         )}
 
         {route === 'history' && (
@@ -448,23 +841,34 @@ export default function App() {
             onDeleteSession={handleDeleteSession}
             onClearAll={handleClearHistory}
             onImportSessions={handleImportSessions}
-            onStartAssessment={() => startSession()}
+            onStartMatrixAssessment={() => startMatrixSession()}
+            onStartSpatialAssessment={() => startSpatialSession()}
           />
         )}
 
         {route === 'privacy' && (
-          <PrivacyView onBack={() => setRoute(isActive ? 'assessment' : 'intro')} />
+          <PrivacyView
+            onBack={() =>
+              setRoute(
+                isActive
+                  ? activeBattery === 'spatial'
+                    ? 'spatial_assessment'
+                    : 'matrix_assessment'
+                  : 'home'
+              )
+            }
+          />
         )}
       </div>
 
-      {route !== 'assessment' && <AdBanner />}
+      {!isInActiveAssessmentView && <AdBanner />}
 
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-          <span>{__APP_NAME__} · Procedural Fluid Matrix Reasoning Assessment</span>
+          <span>{__APP_NAME__} · Adaptive Fluid (Gf) &amp; Visual-Spatial (Gv) Assessment Suite</span>
           <div className="flex flex-wrap items-center gap-4">
             <span>
-              Inspired by matRiks &amp; Sandia Generated Matrix Test (SGMT) · For research &amp; self-evaluation
+              Inspired by matRiks, SGMT, Shepard–Metzler, ICAR &amp; VisFactor · For research &amp; self-evaluation
             </span>
             <button
               type="button"

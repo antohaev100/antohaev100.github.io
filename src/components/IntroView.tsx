@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, RefreshCw } from 'lucide-react';
 import { generateMatrixItem } from '../engine/matrixGenerator';
 import { iqToTheta, thetaToPercentile } from '../engine/psychometrics';
 import type {
@@ -25,6 +25,7 @@ interface IntroViewProps {
   onChangeTargetSeIq: (seIq: number) => void;
   onStart: () => void;
   onOpenMethodology: () => void;
+  onBackHome?: () => void;
 }
 
 const STARTING_IQ_PRESETS = [75, 100, 115, 130, 145];
@@ -84,6 +85,7 @@ export function IntroView({
   onChangeTargetSeIq,
   onStart,
   onOpenMethodology,
+  onBackHome,
 }: IntroViewProps) {
   const [sampleSeed, setSampleSeed] = useState(50241);
   const [showSampleAnswer, setShowSampleAnswer] = useState(false);
@@ -121,6 +123,18 @@ export function IntroView({
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+      {onBackHome && (
+        <div className="mb-5">
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            All Assessments
+          </button>
+        </div>
+      )}
       {/* 2-Column Hero Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
         {/* Left Briefing & Configuration */}

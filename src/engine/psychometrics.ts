@@ -1,4 +1,10 @@
-import type { AbilityEstimate, RuleFamily, TrialRecord } from './types';
+import type {
+  AbilityEstimate,
+  RuleFamily,
+  SpatialTaskType,
+  SpatialTrialRecord,
+  TrialRecord,
+} from './types';
 
 // Quadrature grid for Bayesian Expected A Posteriori (EAP) estimation
 const THETA_MIN = -4.0;
@@ -318,6 +324,61 @@ export function summarizeRuleProfile(trials: TrialRecord[]): RuleProfileStat[] {
       return {
         family: f,
         label: RULE_LABELS[f],
+        correct: g.correct,
+        total: g.total,
+        accuracy: Math.round((g.correct / g.total) * 100),
+        avgDifficulty: Number((g.diffSum / g.total).toFixed(2)),
+      };
+    });
+}
+
+export interface SpatialProfileStat {
+  taskType: SpatialTaskType;
+  label: string;
+  subfactorCode: string;
+  correct: number;
+  total: number;
+  accuracy: number;
+  avgDifficulty: number;
+}
+
+export const SPATIAL_TASK_LABELS: Record<SpatialTaskType, { label: string; subfactorCode: string }> = {
+  mental_rotation: { label: 'Mental Rotation (3D Polycubes)', subfactorCode: 'SR' },
+  paper_folding: { label: 'Paper Folding & Reflection', subfactorCode: 'Vz' },
+  cube_net: { label: 'Cube Surface Unfolding', subfactorCode: 'Vz' },
+  visual_puzzle: { label: 'Form Board & Visual Puzzles', subfactorCode: 'CF / SS' },
+};
+
+export function summarizeSpatialProfile(trials: SpatialTrialRecord[]): SpatialProfileStat[] {
+  const groups = new Map<
+    SpatialTaskType,
+    { correct: number; total: number; diffSum: number }
+  >();
+
+  for (const t of trials) {
+    const tt = t.item.taskType;
+    const entry = groups.get(tt) ?? { correct: 0, total: 0, diffSum: 0 };
+    entry.total += 1;
+    if (t.isCorrect) entry.correct += 1;
+    entry.diffSum += t.item.difficulty;
+    groups.set(tt, entry);
+  }
+
+  const order: SpatialTaskType[] = [
+    'mental_rotation',
+    'paper_folding',
+    'cube_net',
+    'visual_puzzle',
+  ];
+
+  return order
+    .filter((tt) => groups.has(tt))
+    .map((tt) => {
+      const g = groups.get(tt)!;
+      return {
+        taskType: tt,
+        label: SPATIAL_TASK_LABELS[tt].label,
+        subfactorCode: SPATIAL_TASK_LABELS[tt].subfactorCode,
         correct: g.correct,
         total: g.total,
         accuracy: Math.round((g.correct / g.total) * 100),
