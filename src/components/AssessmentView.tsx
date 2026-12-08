@@ -328,14 +328,14 @@ export function AssessmentView({
           <div className="w-full max-w-[324px] mx-auto">
             <div
               data-testid="matrix-grid"
-              className="aspect-square grid grid-cols-3 border border-slate-300 bg-slate-300 gap-px rounded-lg overflow-hidden"
+              className="grid grid-cols-3 grid-rows-3 border border-slate-300 bg-slate-300 gap-px rounded-lg overflow-hidden"
             >
               {currentItem.cells.map((cell, idx) => {
                 const isTarget = idx === 8;
                 return (
                   <div
                     key={idx}
-                    className={`aspect-square flex items-center justify-center p-2 transition-colors ${
+                    className={`aspect-square min-w-0 min-h-0 flex items-center justify-center p-2 transition-colors ${
                       isTarget
                         ? isReviewing
                           ? pendingReviewTrial?.isCorrect

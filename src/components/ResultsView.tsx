@@ -240,11 +240,11 @@ export function ResultsView({
           {/* Selected Item Full Audit View */}
           <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-5">
-              <div className="w-full max-w-[300px] mx-auto aspect-square grid grid-cols-3 border border-slate-300 bg-slate-300 gap-px rounded-lg overflow-hidden">
+              <div className="w-full max-w-[300px] mx-auto grid grid-cols-3 grid-rows-3 border border-slate-300 bg-slate-300 gap-px rounded-lg overflow-hidden">
                 {reviewedTrial.item.cells.map((cell, idx) => (
                   <div
                     key={idx}
-                    className={`aspect-square flex items-center justify-center p-2 ${
+                    className={`aspect-square min-w-0 min-h-0 flex items-center justify-center p-2 ${
                       idx === 8 ? 'bg-blue-50/70 ring-2 ring-inset ring-blue-600' : 'bg-white'
                     }`}
                   >

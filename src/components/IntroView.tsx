@@ -368,13 +368,13 @@ export function IntroView({
           </div>
 
           {/* 3x3 Live SVG Matrix */}
-          <div className="my-4 w-full max-w-[330px] mx-auto aspect-square grid grid-cols-3 border border-slate-300 bg-slate-300 gap-px rounded-md overflow-hidden">
+          <div className="my-4 w-full max-w-[330px] mx-auto grid grid-cols-3 grid-rows-3 border border-slate-300 bg-slate-300 gap-px rounded-md overflow-hidden">
             {sampleItem.cells.map((cell, idx) => {
               const isTarget = idx === 8;
               return (
                 <div
                   key={idx}
-                  className={`aspect-square flex items-center justify-center p-2 ${
+                  className={`aspect-square min-w-0 min-h-0 flex items-center justify-center p-2 ${
                     isTarget ? 'bg-blue-50/60' : 'bg-white'
                   }`}
                 >
