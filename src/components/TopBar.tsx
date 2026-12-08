@@ -8,6 +8,12 @@ export type AppRoute =
   | 'spatial_intro'
   | 'spatial_assessment'
   | 'spatial_results'
+  | 'wm_intro'
+  | 'wm_assessment'
+  | 'wm_results'
+  | 'speed_intro'
+  | 'speed_assessment'
+  | 'speed_results'
   | 'methodology'
   | 'history'
   | 'privacy';
@@ -27,12 +33,7 @@ export function TopBar({
   onNavigate,
   onPrimaryAction,
 }: TopBarProps) {
-  const navItems: { id: AppRoute; label: string; isActive: boolean }[] = [
-    {
-      id: 'home',
-      label: 'Home',
-      isActive: activeRoute === 'home',
-    },
+  const navItems: { id: AppRoute; label: string; isActive: boolean; desktopOnly?: boolean }[] = [
     {
       id: isAssessmentActive && activeBattery === 'matrix' ? 'matrix_assessment' : 'matrix_intro',
       label: 'Matrices',
@@ -50,9 +51,26 @@ export function TopBar({
         activeRoute === 'spatial_results',
     },
     {
+      id: isAssessmentActive && activeBattery === 'wm' ? 'wm_assessment' : 'wm_intro',
+      label: 'Memory',
+      isActive:
+        activeRoute === 'wm_intro' ||
+        activeRoute === 'wm_assessment' ||
+        activeRoute === 'wm_results',
+    },
+    {
+      id: isAssessmentActive && activeBattery === 'speed' ? 'speed_assessment' : 'speed_intro',
+      label: 'Speed',
+      isActive:
+        activeRoute === 'speed_intro' ||
+        activeRoute === 'speed_assessment' ||
+        activeRoute === 'speed_results',
+    },
+    {
       id: 'methodology',
       label: 'Methodology',
       isActive: activeRoute === 'methodology',
+      desktopOnly: true,
     },
     {
       id: 'history',
@@ -65,17 +83,21 @@ export function TopBar({
     ? 'Restart Test'
     : activeRoute === 'spatial_intro' || activeRoute === 'spatial_results'
       ? 'Begin Spatial'
-      : 'Begin Assessment';
+      : activeRoute === 'wm_intro' || activeRoute === 'wm_results'
+        ? 'Begin Memory'
+        : activeRoute === 'speed_intro' || activeRoute === 'speed_results'
+          ? 'Begin Speed'
+          : 'Begin Assessment';
   const ctaMobile = isAssessmentActive ? 'Restart' : 'Begin';
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
       <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-8">
-        {/* Zone 1: Single-element brand wordmark */}
+        {/* Zone 1: Single-element brand wordmark (navigates Home) */}
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+          className="text-sm sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
         >
           {__APP_NAME__}
         </button>
@@ -90,20 +112,15 @@ export function TopBar({
               key={item.label}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`${item.id === 'home' ? 'hidden sm:inline-flex' : 'inline-flex'} whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm ${
+              className={`${
+                item.desktopOnly ? 'hidden sm:inline-flex' : 'inline-flex'
+              } whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-sm ${
                 item.isActive
                   ? 'text-slate-900 border-blue-700'
                   : 'text-slate-500 border-transparent hover:text-slate-900'
               }`}
             >
-              {item.label === 'Methodology' ? (
-                <>
-                  <span className="sm:hidden">Method</span>
-                  <span className="hidden sm:inline">Methodology</span>
-                </>
-              ) : (
-                item.label
-              )}
+              {item.label}
             </button>
           ))}
         </nav>

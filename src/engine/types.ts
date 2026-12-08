@@ -115,7 +115,7 @@ export interface AbilityEstimate {
   classification: string;
 }
 
-export type AssessmentBattery = 'matrix' | 'spatial';
+export type AssessmentBattery = 'matrix' | 'spatial' | 'wm' | 'speed';
 
 export type AssessmentMode = 'standard' | 'practice';
 
@@ -267,6 +267,303 @@ export interface SpatialTrialRecord {
   percentileAfter: number;
 }
 
+// =========================================================================
+// Working Memory Capacity (Gwm) Types
+// =========================================================================
+
+export type WmTaskType =
+  | 'operation_span'
+  | 'symmetry_span'
+  | 'n_back'
+  | 'memory_updating'
+  | 'spatial_span';
+
+export type WmTaskFilter = 'all' | WmTaskType;
+
+export type WmSubfactor = 'CS' | 'CU' | 'SS';
+
+// 1A. Operation Span (OSpan)
+export interface OperationSpanStep {
+  equation: string; // e.g. "(7 × 4) − 5 = 23"
+  trueResult: number;
+  displayedResult: number;
+  isEquationCorrect: boolean;
+  token: string; // Consonant excluding vowels
+}
+
+export interface OperationSpanStimulus {
+  kind: 'operation_span';
+  setSize: number; // k in [2, 7]
+  steps: OperationSpanStep[];
+  recallPool: string[]; // 12 consonants containing all target tokens + lures
+}
+
+// 1B. Symmetry Span (SymSpan)
+export interface SymmetrySpanStep {
+  grid: boolean[][]; // 8x8 black/white pixel grid
+  isSymmetric: boolean;
+  flippedCells: [number, number][]; // 2..3 cells inverted on right half for false trials
+  targetCell: [number, number]; // [row, col] on 4x4 grid
+}
+
+export interface SymmetrySpanStimulus {
+  kind: 'symmetry_span';
+  setSize: number; // k in [2, 6]
+  gridSize: number; // 4
+  steps: SymmetrySpanStep[];
+}
+
+// 2A. Continuous N-Back with (N-1)/(N+1) Lures
+export interface NBackStep {
+  index: number;
+  letter: string;
+  isTarget: boolean; // matches step i - n
+  lureType: 'none' | 'n_minus_1' | 'n_plus_1';
+}
+
+export interface NBackStimulus {
+  kind: 'n_back';
+  n: number; // 1..4
+  sequenceLength: number; // L
+  targetCount: number;
+  lureCount: number;
+  stepDurationMs: number; // pacing window per stimulus
+  steps: NBackStep[];
+}
+
+// 2B. Oberauer Memory Updating (MU)
+export interface MemoryUpdatingOp {
+  boxIndex: number;
+  delta: number; // non-zero signed integer, e.g. +3, -4
+  valueAfter: number; // strictly in [1, 9]
+}
+
+export interface MemoryUpdatingStimulus {
+  kind: 'memory_updating';
+  boxCount: number; // 2..5
+  initialValues: number[]; // each in [1, 9]
+  operations: MemoryUpdatingOp[];
+  finalValues: number[]; // ground-truth final integer states in [1, 9]
+  stepDurationMs: number;
+}
+
+// 3. Spatial Span / Corsi Path Updating
+export interface CorsiBlock {
+  id: number;
+  x: number; // normalized [0, 1]
+  y: number; // normalized [0, 1]
+}
+
+export interface SpatialSpanStimulus {
+  kind: 'spatial_span';
+  blocks: CorsiBlock[]; // 9 non-overlapping blocks
+  sequence: number[]; // indices into blocks (presentation order)
+  expectedOrder: number[]; // forward or reversed sequence
+  direction: 'forward' | 'backward';
+  minStepDistance: number;
+  crossingCount: number;
+  stepDurationMs: number;
+}
+
+export type WmStimulus =
+  | OperationSpanStimulus
+  | SymmetrySpanStimulus
+  | NBackStimulus
+  | MemoryUpdatingStimulus
+  | SpatialSpanStimulus;
+
+export interface WmItem {
+  id: string;
+  seed: number;
+  tier: number; // 0..11
+  difficulty: number; // IRT b (-2.55 to +2.85)
+  discrimination: number; // IRT a
+  guessing: number; // IRT c
+  taskType: WmTaskType;
+  subfactor: WmSubfactor;
+  prompt: string;
+  specificationSummary: string[];
+  stimulus: WmStimulus;
+}
+
+export interface WmResponseSummary {
+  isCorrect: boolean; // Binary IRT outcome for 3PL EAP
+  pcuScore: number; // Partial-Credit Unit score in [0, 1]
+  auScore: number; // Absolute Unit score (0 or 1)
+  processingAccuracy: number | null; // Secondary verification accuracy in [0, 1] for Complex Spans
+  speedErrors: number; // Count of secondary verification timeouts
+  lureRejections?: number; // N-back lures correctly rejected
+  lureTotal?: number; // N-back total lures
+  processingRtsMs: number[]; // Observed secondary verification RTs for adaptive timeout update
+  expectedLabel: string; // Human-readable ground truth for audit
+  recalledLabel: string; // Human-readable user response for audit
+  detailNote: string; // Diagnostic summary line
+}
+
+export interface WmTrialRecord {
+  trialNumber: number;
+  item: WmItem;
+  response: WmResponseSummary;
+  isCorrect: boolean;
+  responseTimeMs: number;
+  thetaBefore: number;
+  thetaAfter: number;
+  seAfter: number;
+  iqBefore: number;
+  iqAfter: number;
+  percentileAfter: number;
+}
+
+// =========================================================================
+// Cognitive Speed (Gs — Processing Speed & Gt — Decision Speed) Types
+// =========================================================================
+
+export type SpeedTaskType =
+  | 'symbol_digit'
+  | 'visual_matching'
+  | 'inspection_time'
+  | 'choice_rt';
+
+export type SpeedTaskFilter = 'all' | SpeedTaskType;
+
+export type SpeedSubfactor = 'Gs' | 'Gt';
+
+// 1. Symbol-Digit & Coding (SDMT / WAIS Coding / DSST) — Gs
+export type CodingGlyphId =
+  | 'circle_dot'
+  | 'triangle_up'
+  | 'square_diag'
+  | 'crescent_left'
+  | 'cross_plus'
+  | 'diamond_hollow'
+  | 'chevron_down'
+  | 'bars_parallel'
+  | 'hourglass';
+
+export interface SymbolDigitKeyEntry {
+  glyph: CodingGlyphId;
+  digit: number; // 1..9
+}
+
+export interface SymbolDigitStimulus {
+  kind: 'symbol_digit';
+  keyMap: SymbolDigitKeyEntry[]; // 9 orthogonal glyphs mapped bijectively to digits 1..9
+  stream: CodingGlyphId[]; // 96 constrained consecutive trials (uniform, no duplicates, no 3-runs)
+  expectedDigits: number[]; // length 96
+  windowSec: number; // active sprint window in seconds (e.g., 15s)
+  targetCorrectCount: number; // minimum correct substitutions in window to pass tier
+  targetRatePer90s: number; // equivalent 90s SDMT rate benchmark
+}
+
+// 2. Visual Matching & Cancellation (Landolt-C Feature Matrix) — Gs
+export interface LandoltGlyphSpec {
+  gapAngleDeg: number; // 0, 45, 90, 135, 180, 225, 270, 315
+  ringWeight: 'thin' | 'thick';
+  innerMark: 'none' | 'dot' | 'tick';
+  doubleRing: boolean;
+}
+
+export interface VisualMatchingRow {
+  target: LandoltGlyphSpec;
+  candidates: LandoltGlyphSpec[]; // 4 or 5 search items
+  isTargetPresent: boolean; // P(target) = 0.50 across rows
+  matchIndex: number; // -1 if absent, else index in candidates
+}
+
+export interface VisualMatchingStimulus {
+  kind: 'visual_matching';
+  rowCount: number; // 12 rows (6 present, 6 absent)
+  distractorCount: number; // 4 or 5 items per row
+  rows: VisualMatchingRow[];
+  targetMedianMs: number; // per-row scanning speed benchmark for tier
+}
+
+// 3. Inspection Time (Backward-Masked Pi-Figure + 2-Down/1-Up Staircase) — Gt
+export interface InspectionTimeFlash {
+  index: number;
+  longerSide: 'left' | 'right';
+}
+
+export interface InspectionTimeStimulus {
+  kind: 'inspection_time';
+  flashCount: number; // e.g., 8 staircase exposures
+  initialExposureMs: number; // starting duration t_0 in ms
+  stepMs: number; // staircase step size Delta in ms (quantized to display frames)
+  minExposureMs: number; // floor duration in ms
+  maxExposureMs: number; // ceiling duration in ms
+  fixationMs: number; // 500ms fixation cross
+  maskMs: number; // 350ms backward visual mask
+  legRatio: number; // short/long leg proportion (e.g., 0.60 -> 40% difference)
+  targetThresholdMs: number; // 75% threshold target (ms) to pass tier
+  flashes: InspectionTimeFlash[];
+}
+
+// 4. Choice Reaction Time (PEBL 4-Choice Hick Paradigm) — Gt
+export interface ChoiceRtStep {
+  index: number;
+  targetSlot: number; // 0..(choiceCount - 1)
+  foreperiodMs: number; // randomized wait [600, 1300]ms to prevent anticipation
+}
+
+export interface ChoiceRtStimulus {
+  kind: 'choice_rt';
+  choiceCount: 2 | 4;
+  bits: number; // log2(choiceCount)
+  stepCount: number; // 8 stimulus flashes
+  targetMedianRtMs: number; // median RT threshold (ms) to pass tier
+  steps: ChoiceRtStep[];
+}
+
+export type SpeedStimulus =
+  | SymbolDigitStimulus
+  | VisualMatchingStimulus
+  | InspectionTimeStimulus
+  | ChoiceRtStimulus;
+
+export interface SpeedItem {
+  id: string;
+  seed: number;
+  tier: number; // 0..11
+  difficulty: number; // IRT b (-2.55 to +2.85)
+  discrimination: number; // IRT a
+  guessing: number; // IRT c
+  taskType: SpeedTaskType;
+  subfactor: SpeedSubfactor;
+  prompt: string;
+  specificationSummary: string[];
+  stimulus: SpeedStimulus;
+}
+
+export interface SpeedResponseSummary {
+  isCorrect: boolean; // Binary IRT pass/fail against tier speed+accuracy benchmark
+  accuracyPct: number; // 0..100 accuracy on attempted sub-responses
+  primaryMetricValue: number; // SDMT rate/90s, median RT ms, or Inspection t_75 ms
+  primaryMetricLabel: string; // e.g. "62 / 90s", "980 ms/row", "t₇₅ = 58 ms", "342 ms"
+  medianLatencyMs: number; // Per-response median latency in ms (or t_75 for Inspection Time)
+  completedCount: number;
+  correctSubCount: number;
+  errorCount: number;
+  inspectionThresholdMs?: number; // Estimated 75% threshold for Inspection Time
+  measuredRefreshHz?: number; // Measured display refresh rate during trial
+  expectedLabel: string; // Target benchmark label for audit
+  observedLabel: string; // User observed performance label for audit
+  detailNote: string; // Diagnostic summary line
+}
+
+export interface SpeedTrialRecord {
+  trialNumber: number;
+  item: SpeedItem;
+  response: SpeedResponseSummary;
+  isCorrect: boolean;
+  responseTimeMs: number;
+  thetaBefore: number;
+  thetaAfter: number;
+  seAfter: number;
+  iqBefore: number;
+  iqAfter: number;
+  percentileAfter: number;
+}
+
 export interface SavedSession {
   id: string;
   completedAt: string;
@@ -282,7 +579,7 @@ export interface SavedSession {
     trialNumber: number;
     tier: number;
     difficulty: number;
-    ruleFamily: RuleFamily | SpatialTaskType;
+    ruleFamily: RuleFamily | SpatialTaskType | WmTaskType | SpeedTaskType;
     isCorrect: boolean;
     iqAfter: number;
     responseTimeMs: number;

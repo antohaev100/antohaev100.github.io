@@ -54,7 +54,9 @@ export function SpatialResultsView({
           <div>
             <p className="text-xs font-medium text-slate-500">
               Visual-Spatial Psychometric Report <span aria-hidden="true">·</span>{' '}
-              {mode === 'practice' ? 'Guided Practice' : 'Standard Adaptive'}
+              {mode === 'practice' ? 'Guided Practice' : 'Standard Adaptive'}{' '}
+              <span aria-hidden="true">·</span>{' '}
+              <span className="text-amber-700 font-semibold">Work in progress</span>
             </p>
             <h1 className="mt-1.5 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
               Visual-Spatial (Gv) Summary

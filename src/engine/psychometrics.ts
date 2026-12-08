@@ -3,7 +3,11 @@ import type {
   RuleFamily,
   SpatialTaskType,
   SpatialTrialRecord,
+  SpeedTaskType,
+  SpeedTrialRecord,
   TrialRecord,
+  WmTaskType,
+  WmTrialRecord,
 } from './types';
 
 // Quadrature grid for Bayesian Expected A Posteriori (EAP) estimation
@@ -380,6 +384,187 @@ export function summarizeSpatialProfile(trials: SpatialTrialRecord[]): SpatialPr
         correct: g.correct,
         total: g.total,
         accuracy: Math.round((g.correct / g.total) * 100),
+        avgDifficulty: Number((g.diffSum / g.total).toFixed(2)),
+      };
+    });
+}
+
+export interface WmProfileStat {
+  taskType: WmTaskType;
+  label: string;
+  subfactorCode: string;
+  correct: number;
+  total: number;
+  accuracy: number;
+  meanPcuPct: number;
+  avgDifficulty: number;
+}
+
+export const WM_TASK_LABELS: Record<WmTaskType, { label: string; shortLabel: string; subfactorCode: string }> = {
+  operation_span: {
+    label: 'Operation Span (OSpan)',
+    shortLabel: 'Operation Span (CS)',
+    subfactorCode: 'CS',
+  },
+  symmetry_span: {
+    label: 'Symmetry Span (SymSpan)',
+    shortLabel: 'Symmetry Span (CS)',
+    subfactorCode: 'CS',
+  },
+  n_back: {
+    label: 'Continuous N-Back (Lures)',
+    shortLabel: 'N-Back Updating (CU)',
+    subfactorCode: 'CU',
+  },
+  memory_updating: {
+    label: 'Oberauer Memory Updating',
+    shortLabel: 'Memory Updating (CU)',
+    subfactorCode: 'CU',
+  },
+  spatial_span: {
+    label: 'Corsi Spatial Span',
+    shortLabel: 'Corsi Span (SS)',
+    subfactorCode: 'SS',
+  },
+};
+
+/**
+ * Computes individual Complex Span secondary processing timeout:
+ * Timeout = mu_RT + 2.5 * sigma_RT (EngleLab / Unsworth et al. protocol).
+ * Falls back to 6500ms baseline until >= 3 valid RTs are recorded, clamped to [3200ms, 9500ms].
+ */
+export function computeAdaptiveTimeoutMs(observedRtsMs: number[]): number {
+  const valid = observedRtsMs.filter((ms) => Number.isFinite(ms) && ms >= 250 && ms <= 15000);
+  if (valid.length < 3) return 6500;
+  const mean = valid.reduce((sum, x) => sum + x, 0) / valid.length;
+  const variance = valid.reduce((sum, x) => sum + (x - mean) ** 2, 0) / valid.length;
+  const sd = Math.sqrt(variance);
+  const raw = Math.round(mean + 2.5 * sd);
+  return Math.max(3200, Math.min(9500, raw));
+}
+
+export function summarizeWmProfile(trials: WmTrialRecord[]): WmProfileStat[] {
+  const groups = new Map<
+    WmTaskType,
+    { correct: number; total: number; diffSum: number; pcuSum: number }
+  >();
+
+  for (const t of trials) {
+    const tt = t.item.taskType;
+    const entry = groups.get(tt) ?? { correct: 0, total: 0, diffSum: 0, pcuSum: 0 };
+    entry.total += 1;
+    if (t.isCorrect) entry.correct += 1;
+    entry.diffSum += t.item.difficulty;
+    entry.pcuSum += t.response.pcuScore;
+    groups.set(tt, entry);
+  }
+
+  const order: WmTaskType[] = [
+    'operation_span',
+    'symmetry_span',
+    'n_back',
+    'memory_updating',
+    'spatial_span',
+  ];
+
+  return order
+    .filter((tt) => groups.has(tt))
+    .map((tt) => {
+      const g = groups.get(tt)!;
+      return {
+        taskType: tt,
+        label: WM_TASK_LABELS[tt].label,
+        subfactorCode: WM_TASK_LABELS[tt].subfactorCode,
+        correct: g.correct,
+        total: g.total,
+        accuracy: Math.round((g.correct / g.total) * 100),
+        meanPcuPct: Math.round((g.pcuSum / g.total) * 100),
+        avgDifficulty: Number((g.diffSum / g.total).toFixed(2)),
+      };
+    });
+}
+
+export interface SpeedProfileStat {
+  taskType: SpeedTaskType;
+  label: string;
+  subfactorCode: string;
+  correct: number;
+  total: number;
+  accuracy: number;
+  meanAccuracyPct: number;
+  medianMetricMs: number;
+  avgDifficulty: number;
+}
+
+export const SPEED_TASK_LABELS: Record<
+  SpeedTaskType,
+  { label: string; shortLabel: string; subfactorCode: string }
+> = {
+  symbol_digit: {
+    label: 'Symbol-Digit Coding (SDMT)',
+    shortLabel: 'Symbol-Digit (Gs)',
+    subfactorCode: 'Gs',
+  },
+  visual_matching: {
+    label: 'Visual Matching & Cancellation',
+    shortLabel: 'Visual Matching (Gs)',
+    subfactorCode: 'Gs',
+  },
+  inspection_time: {
+    label: 'Visual Inspection Time (Π-Mask)',
+    shortLabel: 'Inspection Time (Gt)',
+    subfactorCode: 'Gt',
+  },
+  choice_rt: {
+    label: 'Hick Choice Reaction Time',
+    shortLabel: 'Choice RT (Gt)',
+    subfactorCode: 'Gt',
+  },
+};
+
+export function summarizeSpeedProfile(trials: SpeedTrialRecord[]): SpeedProfileStat[] {
+  const groups = new Map<
+    SpeedTaskType,
+    { correct: number; total: number; diffSum: number; accSum: number; latencies: number[] }
+  >();
+
+  for (const t of trials) {
+    const tt = t.item.taskType;
+    const entry = groups.get(tt) ?? {
+      correct: 0,
+      total: 0,
+      diffSum: 0,
+      accSum: 0,
+      latencies: [],
+    };
+    entry.total += 1;
+    if (t.isCorrect) entry.correct += 1;
+    entry.diffSum += t.item.difficulty;
+    entry.accSum += t.response.accuracyPct;
+    entry.latencies.push(t.response.medianLatencyMs);
+    groups.set(tt, entry);
+  }
+
+  const order: SpeedTaskType[] = [
+    'symbol_digit',
+    'visual_matching',
+    'inspection_time',
+    'choice_rt',
+  ];
+
+  return order
+    .filter((tt) => groups.has(tt))
+    .map((tt) => {
+      const g = groups.get(tt)!;
+      return {
+        taskType: tt,
+        label: SPEED_TASK_LABELS[tt].label,
+        subfactorCode: SPEED_TASK_LABELS[tt].subfactorCode,
+        correct: g.correct,
+        total: g.total,
+        accuracy: Math.round((g.correct / g.total) * 100),
+        meanAccuracyPct: Math.round(g.accSum / g.total),
+        medianMetricMs: computeMedian(g.latencies),
         avgDifficulty: Number((g.diffSum / g.total).toFixed(2)),
       };
     });

@@ -1,7 +1,19 @@
 import { Fragment, useRef, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronUp, Download, Trash2, Upload } from 'lucide-react';
-import { formatOrdinal, SPATIAL_TASK_LABELS } from '../engine/psychometrics';
-import type { AssessmentBattery, RuleFamily, SavedSession, SpatialTaskType } from '../engine/types';
+import {
+  formatOrdinal,
+  SPATIAL_TASK_LABELS,
+  SPEED_TASK_LABELS,
+  WM_TASK_LABELS,
+} from '../engine/psychometrics';
+import type {
+  AssessmentBattery,
+  RuleFamily,
+  SavedSession,
+  SpatialTaskType,
+  SpeedTaskType,
+  WmTaskType,
+} from '../engine/types';
 import { AdaptiveTrajectoryChart } from './AdaptiveTrajectoryChart';
 import { NormalCurveChart } from './NormalCurveChart';
 
@@ -12,9 +24,14 @@ interface HistoryViewProps {
   onImportSessions: (imported: SavedSession[]) => void;
   onStartMatrixAssessment: () => void;
   onStartSpatialAssessment: () => void;
+  onStartWmAssessment: () => void;
+  onStartSpeedAssessment: () => void;
 }
 
-const DOMAIN_LABELS: Record<RuleFamily | SpatialTaskType, string> = {
+const DOMAIN_LABELS: Record<
+  RuleFamily | SpatialTaskType | WmTaskType | SpeedTaskType,
+  string
+> = {
   progression: 'Quantitative Progression',
   distribution: 'Distribution of Three',
   rotation: 'Spatial Rotation & Orbit',
@@ -23,6 +40,15 @@ const DOMAIN_LABELS: Record<RuleFamily | SpatialTaskType, string> = {
   mental_rotation: `${SPATIAL_TASK_LABELS.mental_rotation.label} (SR)`,
   paper_folding: `${SPATIAL_TASK_LABELS.paper_folding.label} (Vz)`,
   cube_net: `${SPATIAL_TASK_LABELS.cube_net.label} (Vz)`,
+  operation_span: `${WM_TASK_LABELS.operation_span.label} (CS)`,
+  symmetry_span: `${WM_TASK_LABELS.symmetry_span.label} (CS)`,
+  n_back: `${WM_TASK_LABELS.n_back.label} (CU)`,
+  memory_updating: `${WM_TASK_LABELS.memory_updating.label} (CU)`,
+  spatial_span: `${WM_TASK_LABELS.spatial_span.label} (SS)`,
+  symbol_digit: `${SPEED_TASK_LABELS.symbol_digit.label} (Gs)`,
+  visual_matching: `${SPEED_TASK_LABELS.visual_matching.label} (Gs)`,
+  inspection_time: `${SPEED_TASK_LABELS.inspection_time.label} (Gt)`,
+  choice_rt: `${SPEED_TASK_LABELS.choice_rt.label} (Gt)`,
 };
 
 export function HistoryView({
@@ -32,6 +58,8 @@ export function HistoryView({
   onImportSessions,
   onStartMatrixAssessment,
   onStartSpatialAssessment,
+  onStartWmAssessment,
+  onStartSpeedAssessment,
 }: HistoryViewProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [batteryFilter, setBatteryFilter] = useState<'all' | AssessmentBattery>('all');
@@ -108,6 +136,8 @@ export function HistoryView({
                 { id: 'all', label: 'All' },
                 { id: 'matrix', label: 'Matrices (Gf)' },
                 { id: 'spatial', label: 'Spatial (Gv)' },
+                { id: 'wm', label: 'Memory (Gwm)' },
+                { id: 'speed', label: 'Speed (Gs/Gt)' },
               ] as const
             ).map((opt) => (
               <button
@@ -188,8 +218,9 @@ export function HistoryView({
               : 'No sessions match the selected battery filter'}
           </p>
           <p className="text-sm text-slate-600 max-w-md mx-auto">
-            Complete an adaptive Fluid Matrix (Gf) or Visual-Spatial (Gv) assessment to record your
-            calculated IQ score, confidence interval, percentile, and accuracy log here.
+            Complete an adaptive Fluid Matrix (Gf), Visual-Spatial (Gv), Working Memory (Gwm), or
+            Cognitive Speed (Gs/Gt) assessment to record your calculated IQ score, confidence
+            interval, and accuracy log here.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             <button
@@ -206,6 +237,22 @@ export function HistoryView({
               className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               Start Spatial (Gv)
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onStartWmAssessment}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              Start Memory (Gwm)
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onStartSpeedAssessment}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              Start Speed (Gs/Gt)
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
@@ -243,7 +290,7 @@ export function HistoryView({
                   const isExpanded = expandedId === s.id;
 
                   const familyMap = new Map<
-                    RuleFamily | SpatialTaskType,
+                    RuleFamily | SpatialTaskType | WmTaskType | SpeedTaskType,
                     { correct: number; total: number }
                   >();
                   for (const t of s.trials) {
@@ -270,7 +317,13 @@ export function HistoryView({
                           </span>
                         </td>
                         <td className="py-3 px-4 text-slate-800 font-medium whitespace-nowrap">
-                          {battery === 'spatial' ? 'Spatial (Gv)' : 'MatriCat (Gf)'}
+                          {battery === 'spatial'
+                            ? 'Spatial (Gv)'
+                            : battery === 'wm'
+                              ? 'Memory (Gwm)'
+                              : battery === 'speed'
+                                ? 'Speed (Gs/Gt)'
+                                : 'MatriCat (Gf)'}
                         </td>
                         <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
                           <span>{s.mode === 'practice' ? 'Practice' : 'Standard'}</span>
@@ -347,7 +400,11 @@ export function HistoryView({
                                 <h3 className="text-xs font-semibold text-slate-500">
                                   {battery === 'spatial'
                                     ? 'Spatial Sub-Factor Breakdown'
-                                    : 'Rule Family Breakdown'}
+                                    : battery === 'wm'
+                                      ? 'Working Memory Paradigm Breakdown'
+                                      : battery === 'speed'
+                                        ? 'Cognitive Speed Paradigm Breakdown'
+                                        : 'Rule Family Breakdown'}
                                 </h3>
                                 {Array.from(familyMap.entries()).map(([family, stats]) => {
                                   const pct = Math.round((stats.correct / stats.total) * 100);
