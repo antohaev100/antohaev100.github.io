@@ -6,6 +6,9 @@ import { HomeView } from './components/HomeView';
 import { IntroView } from './components/IntroView';
 import { MethodologyView } from './components/MethodologyView';
 import { PrivacyView } from './components/PrivacyView';
+import { QuantAssessmentView } from './components/QuantAssessmentView';
+import { QuantIntroView } from './components/QuantIntroView';
+import { QuantResultsView } from './components/QuantResultsView';
 import { ResultsView } from './components/ResultsView';
 import { SpatialAssessmentView } from './components/SpatialAssessmentView';
 import { SpatialIntroView } from './components/SpatialIntroView';
@@ -26,6 +29,7 @@ import {
   iqToTheta,
   selectNextTargetDifficulty,
 } from './engine/psychometrics';
+import { generateQuantItem, selectQuantTaskForTrial } from './engine/quantGenerator';
 import { generateSpatialItem, selectSpatialTaskForTrial } from './engine/spatialGenerator';
 import { generateSpeedItem, selectSpeedTaskForTrial } from './engine/speedGenerator';
 import { generateWmItem, selectWmTaskForTrial } from './engine/wmGenerator';
@@ -36,6 +40,9 @@ import type {
   AssessmentMode,
   MatrixCellSpec,
   MatrixItem,
+  QuantItem,
+  QuantTaskFilter,
+  QuantTrialRecord,
   ResponseFormat,
   SavedSession,
   SpatialItem,
@@ -110,6 +117,7 @@ export default function App() {
   const [spatialTaskFilter, setSpatialTaskFilter] = useState<SpatialTaskFilter>('all');
   const [wmTaskFilter, setWmTaskFilter] = useState<WmTaskFilter>('all');
   const [speedTaskFilter, setSpeedTaskFilter] = useState<SpeedTaskFilter>('all');
+  const [quantTaskFilter, setQuantTaskFilter] = useState<QuantTaskFilter>('all');
   const [hideTelemetry, setHideTelemetry] = useState<boolean>(false);
   const [startingIq, setStartingIq] = useState<number>(100);
   const [targetSeIq, setTargetSeIq] = useState<number>(4);
@@ -123,6 +131,7 @@ export default function App() {
   const [sessionSpatialFilter, setSessionSpatialFilter] = useState<SpatialTaskFilter>('all');
   const [sessionWmFilter, setSessionWmFilter] = useState<WmTaskFilter>('all');
   const [sessionSpeedFilter, setSessionSpeedFilter] = useState<SpeedTaskFilter>('all');
+  const [sessionQuantFilter, setSessionQuantFilter] = useState<QuantTaskFilter>('all');
   const [sessionSeedBase, setSessionSeedBase] = useState<number>(1);
   const [sessionHideTelemetry, setSessionHideTelemetry] = useState<boolean>(false);
   const [sessionStartingTheta, setSessionStartingTheta] = useState<number>(0);
@@ -151,7 +160,12 @@ export default function App() {
   const [speedTrials, setSpeedTrials] = useState<SpeedTrialRecord[]>([]);
   const [pendingSpeedReview, setPendingSpeedReview] = useState<SpeedTrialRecord | null>(null);
 
-  // Completed history across all four batteries
+  // Quantitative Reasoning (Gq) session items & trials
+  const [currentQuantItem, setCurrentQuantItem] = useState<QuantItem | null>(null);
+  const [quantTrials, setQuantTrials] = useState<QuantTrialRecord[]>([]);
+  const [pendingQuantReview, setPendingQuantReview] = useState<QuantTrialRecord | null>(null);
+
+  // Completed history across all five batteries
   const [history, setHistory] = useState<SavedSession[]>(() => loadSavedSessions());
 
   // Always reset scroll position when navigating between views
@@ -222,16 +236,19 @@ export default function App() {
       setSpatialTrials([]);
       setWmTrials([]);
       setSpeedTrials([]);
+      setQuantTrials([]);
       setWmObservedRts([]);
       setLastIqDelta(null);
       setPendingMatrixReview(null);
       setPendingSpatialReview(null);
       setPendingWmReview(null);
       setPendingSpeedReview(null);
+      setPendingQuantReview(null);
       setCurrentMatrixItem(firstItem);
       setCurrentSpatialItem(null);
       setCurrentWmItem(null);
       setCurrentSpeedItem(null);
+      setCurrentQuantItem(null);
       setIsActive(true);
       setRoute('matrix_assessment');
     },
@@ -272,16 +289,19 @@ export default function App() {
       setMatrixTrials([]);
       setWmTrials([]);
       setSpeedTrials([]);
+      setQuantTrials([]);
       setWmObservedRts([]);
       setLastIqDelta(null);
       setPendingSpatialReview(null);
       setPendingMatrixReview(null);
       setPendingWmReview(null);
       setPendingSpeedReview(null);
+      setPendingQuantReview(null);
       setCurrentSpatialItem(firstItem);
       setCurrentMatrixItem(null);
       setCurrentWmItem(null);
       setCurrentSpeedItem(null);
+      setCurrentQuantItem(null);
       setIsActive(true);
       setRoute('spatial_assessment');
     },
@@ -323,15 +343,18 @@ export default function App() {
       setMatrixTrials([]);
       setSpatialTrials([]);
       setSpeedTrials([]);
+      setQuantTrials([]);
       setLastIqDelta(null);
       setPendingWmReview(null);
       setPendingMatrixReview(null);
       setPendingSpatialReview(null);
       setPendingSpeedReview(null);
+      setPendingQuantReview(null);
       setCurrentWmItem(firstItem);
       setCurrentMatrixItem(null);
       setCurrentSpatialItem(null);
       setCurrentSpeedItem(null);
+      setCurrentQuantItem(null);
       setIsActive(true);
       setRoute('wm_assessment');
     },
@@ -372,35 +395,93 @@ export default function App() {
       setMatrixTrials([]);
       setSpatialTrials([]);
       setWmTrials([]);
+      setQuantTrials([]);
       setWmObservedRts([]);
       setLastIqDelta(null);
       setPendingSpeedReview(null);
       setPendingMatrixReview(null);
       setPendingSpatialReview(null);
       setPendingWmReview(null);
+      setPendingQuantReview(null);
       setCurrentSpeedItem(firstItem);
       setCurrentMatrixItem(null);
       setCurrentSpatialItem(null);
       setCurrentWmItem(null);
+      setCurrentQuantItem(null);
       setIsActive(true);
       setRoute('speed_assessment');
     },
     [selectedLength, selectedMode, speedTaskFilter, hideTelemetry, startingIq, targetSeIq]
   );
 
-  // Support ?autostart=1 (& optional ?battery=speed|gs|gt|gwm|wm|gv|spatial|matrix&mode=practice&length=...&iq=...&task=...)
+  // =========================================================================
+  // Start Quantitative Reasoning (Gq) Session
+  // =========================================================================
+  const startQuantSession = useCallback(
+    (
+      lengthOverride?: AssessmentLength,
+      modeOverride?: AssessmentMode,
+      iqOverride?: number,
+      filterOverride?: QuantTaskFilter
+    ) => {
+      const len = lengthOverride ?? selectedLength;
+      const mode = modeOverride ?? selectedMode;
+      const filter = filterOverride ?? quantTaskFilter;
+      const startIq = Math.max(55, Math.min(160, Math.round(iqOverride ?? startingIq)));
+      const startTheta = iqToTheta(startIq);
+      const initialEst = createInitialEstimate(startIq);
+      const firstTargetDifficulty = selectNextTargetDifficulty(initialEst.theta, [], startTheta);
+      const baseSeed = makeFreshSeed(149);
+      const firstTask = selectQuantTaskForTrial(0, filter, baseSeed);
+      const firstItem = generateQuantItem(firstTargetDifficulty, baseSeed, firstTask);
+
+      setActiveBattery('quant');
+      setSessionLength(len);
+      setSessionMode(mode);
+      setSessionQuantFilter(filter);
+      setSessionSeedBase(baseSeed);
+      setSessionHideTelemetry(mode === 'standard' ? hideTelemetry : false);
+      setSessionStartingTheta(startTheta);
+      setSessionTargetSeIq(targetSeIq);
+      setEstimate(initialEst);
+      setQuantTrials([]);
+      setMatrixTrials([]);
+      setSpatialTrials([]);
+      setWmTrials([]);
+      setSpeedTrials([]);
+      setWmObservedRts([]);
+      setLastIqDelta(null);
+      setPendingQuantReview(null);
+      setPendingMatrixReview(null);
+      setPendingSpatialReview(null);
+      setPendingWmReview(null);
+      setPendingSpeedReview(null);
+      setCurrentQuantItem(firstItem);
+      setCurrentMatrixItem(null);
+      setCurrentSpatialItem(null);
+      setCurrentWmItem(null);
+      setCurrentSpeedItem(null);
+      setIsActive(true);
+      setRoute('quant_assessment');
+    },
+    [selectedLength, selectedMode, quantTaskFilter, hideTelemetry, startingIq, targetSeIq]
+  );
+
+  // Support ?autostart=1 (& optional ?battery=quant|gq|speed|gs|gt|gwm|wm|gv|spatial|matrix&mode=practice&length=...&iq=...&task=...)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
       const rawBat = params.get('battery');
       const batteryParam: AssessmentBattery =
-        rawBat === 'speed' || rawBat === 'gs' || rawBat === 'gt'
-          ? 'speed'
-          : rawBat === 'gwm' || rawBat === 'wm'
-            ? 'wm'
-            : rawBat === 'gv' || rawBat === 'spatial'
-              ? 'spatial'
-              : 'matrix';
+        rawBat === 'quant' || rawBat === 'gq'
+          ? 'quant'
+          : rawBat === 'speed' || rawBat === 'gs' || rawBat === 'gt'
+            ? 'speed'
+            : rawBat === 'gwm' || rawBat === 'wm'
+              ? 'wm'
+              : rawBat === 'gv' || rawBat === 'spatial'
+                ? 'spatial'
+                : 'matrix';
       const modeParam = params.get('mode') === 'practice' ? 'practice' : 'standard';
       const fmtParam: ResponseFormat = params.get('format') === 'builder' ? 'builder' : 'choices';
       const rawLen = params.get('length');
@@ -436,6 +517,12 @@ export default function App() {
         rawTask === 'choice_rt'
           ? rawTask
           : 'all';
+      const quantTaskParam: QuantTaskFilter =
+        rawTask === 'number_series' ||
+        rawTask === 'figure_weights' ||
+        rawTask === 'algebra_word'
+          ? rawTask
+          : 'all';
 
       setSelectedMode(modeParam);
       setResponseFormat(fmtParam);
@@ -444,8 +531,11 @@ export default function App() {
       setSpatialTaskFilter(spatialTaskParam);
       setWmTaskFilter(wmTaskParam);
       setSpeedTaskFilter(speedTaskParam);
+      setQuantTaskFilter(quantTaskParam);
 
-      if (batteryParam === 'speed') {
+      if (batteryParam === 'quant') {
+        startQuantSession(lenParam, modeParam, iqParam, quantTaskParam);
+      } else if (batteryParam === 'speed') {
         startSpeedSession(lenParam, modeParam, iqParam, speedTaskParam);
       } else if (batteryParam === 'wm') {
         startWmSession(lenParam, modeParam, iqParam, wmTaskParam);
@@ -623,6 +713,53 @@ export default function App() {
           id: `gs-${Date.now().toString(36)}`,
           completedAt: new Date().toISOString(),
           battery: 'speed',
+          mode,
+          totalItems: totalItemsCount,
+          answeredItems: finalTrials.length,
+          correctCount: finalTrials.filter((t) => t.isCorrect).length,
+          finalEstimate: finalEst,
+          medianTimeMs: computeMedian(finalTrials.map((t) => t.responseTimeMs)),
+          trials: finalTrials.map((t) => ({
+            trialNumber: t.trialNumber,
+            tier: t.item.tier,
+            difficulty: t.item.difficulty,
+            ruleFamily: t.item.taskType,
+            isCorrect: t.isCorrect,
+            iqAfter: t.iqAfter,
+            responseTimeMs: t.responseTimeMs,
+          })),
+        };
+        setHistory((prev) => {
+          const next = [record, ...prev];
+          persistSessions(next);
+          return next;
+        });
+      }
+    },
+    []
+  );
+
+  // =========================================================================
+  // Finalize Quantitative Reasoning (Gq) Session
+  // =========================================================================
+  const finalizeQuantSession = useCallback(
+    (
+      finalTrials: QuantTrialRecord[],
+      finalEst: AbilityEstimate,
+      mode: AssessmentMode,
+      lengthMode: AssessmentLength
+    ) => {
+      setIsActive(false);
+      setPendingQuantReview(null);
+      setRoute('quant_results');
+
+      if (finalTrials.length > 0) {
+        const totalItemsCount =
+          typeof lengthMode === 'number' ? lengthMode : finalTrials.length;
+        const record: SavedSession = {
+          id: `gq-${Date.now().toString(36)}`,
+          completedAt: new Date().toISOString(),
+          battery: 'quant',
           mode,
           totalItems: totalItemsCount,
           answeredItems: finalTrials.length,
@@ -1166,6 +1303,137 @@ export default function App() {
   ]);
 
   // =========================================================================
+  // Quantitative Reasoning (Gq) Trial Handlers
+  // =========================================================================
+  const handleSubmitQuantAnswer = useCallback(
+    (selectedIndex: number, elapsedMs: number) => {
+      if (!currentQuantItem || pendingQuantReview) return;
+      const isCorrect = selectedIndex === currentQuantItem.correctIndex;
+
+      const observations = [
+        ...quantTrials.map((t) => ({
+          a: t.item.discrimination,
+          b: t.item.difficulty,
+          c: t.item.guessing,
+          isCorrect: t.isCorrect,
+        })),
+        {
+          a: currentQuantItem.discrimination,
+          b: currentQuantItem.difficulty,
+          c: currentQuantItem.guessing,
+          isCorrect,
+        },
+      ];
+
+      const nextEstimate = estimateAbilityEAP(observations, sessionStartingTheta);
+      const trialRecord: QuantTrialRecord = {
+        trialNumber: quantTrials.length + 1,
+        item: currentQuantItem,
+        selectedIndex,
+        isCorrect,
+        responseTimeMs: elapsedMs,
+        thetaBefore: estimate.theta,
+        thetaAfter: nextEstimate.theta,
+        seAfter: nextEstimate.se,
+        iqBefore: estimate.iq,
+        iqAfter: nextEstimate.iq,
+        percentileAfter: nextEstimate.percentile,
+      };
+
+      const nextTrials = [...quantTrials, trialRecord];
+      setQuantTrials(nextTrials);
+      setEstimate(nextEstimate);
+      setLastIqDelta(nextEstimate.iq - estimate.iq);
+
+      if (sessionMode === 'practice') {
+        setPendingQuantReview(trialRecord);
+        return;
+      }
+
+      if (shouldCompleteSession(nextTrials.length, nextEstimate, sessionLength, sessionTargetSeIq)) {
+        finalizeQuantSession(nextTrials, nextEstimate, sessionMode, sessionLength);
+        return;
+      }
+
+      const nextTargetB = selectNextTargetDifficulty(
+        nextEstimate.theta,
+        nextTrials.map((t) => ({
+          isCorrect: t.isCorrect,
+          difficulty: t.item.difficulty,
+          responseTimeMs: t.responseTimeMs,
+        })),
+        sessionStartingTheta
+      );
+      const nextTask = selectQuantTaskForTrial(
+        nextTrials.length,
+        sessionQuantFilter,
+        sessionSeedBase
+      );
+      const nextItem = generateQuantItem(
+        nextTargetB,
+        makeFreshSeed(nextTrials.length + 163),
+        nextTask
+      );
+      setCurrentQuantItem(nextItem);
+    },
+    [
+      currentQuantItem,
+      pendingQuantReview,
+      quantTrials,
+      estimate,
+      sessionMode,
+      sessionLength,
+      sessionStartingTheta,
+      sessionTargetSeIq,
+      sessionQuantFilter,
+      sessionSeedBase,
+      finalizeQuantSession,
+    ]
+  );
+
+  const handleAdvanceQuantPractice = useCallback(() => {
+    if (!pendingQuantReview) return;
+
+    if (shouldCompleteSession(quantTrials.length, estimate, sessionLength, sessionTargetSeIq)) {
+      finalizeQuantSession(quantTrials, estimate, sessionMode, sessionLength);
+      return;
+    }
+
+    const nextTargetB = selectNextTargetDifficulty(
+      estimate.theta,
+      quantTrials.map((t) => ({
+        isCorrect: t.isCorrect,
+        difficulty: t.item.difficulty,
+        responseTimeMs: t.responseTimeMs,
+      })),
+      sessionStartingTheta
+    );
+    const nextTask = selectQuantTaskForTrial(
+      quantTrials.length,
+      sessionQuantFilter,
+      sessionSeedBase
+    );
+    const nextItem = generateQuantItem(
+      nextTargetB,
+      makeFreshSeed(quantTrials.length + 163),
+      nextTask
+    );
+    setPendingQuantReview(null);
+    setCurrentQuantItem(nextItem);
+  }, [
+    pendingQuantReview,
+    quantTrials,
+    sessionLength,
+    sessionTargetSeIq,
+    estimate,
+    sessionMode,
+    sessionStartingTheta,
+    sessionQuantFilter,
+    sessionSeedBase,
+    finalizeQuantSession,
+  ]);
+
+  // =========================================================================
   // Early Finish / Exit / History Handlers
   // =========================================================================
   const handleFinishMatrixEarly = useCallback(() => {
@@ -1204,6 +1472,15 @@ export default function App() {
     finalizeSpeedSession(speedTrials, estimate, sessionMode, sessionLength);
   }, [speedTrials, estimate, sessionMode, sessionLength, finalizeSpeedSession]);
 
+  const handleFinishQuantEarly = useCallback(() => {
+    if (quantTrials.length === 0) {
+      setIsActive(false);
+      setRoute('quant_intro');
+      return;
+    }
+    finalizeQuantSession(quantTrials, estimate, sessionMode, sessionLength);
+  }, [quantTrials, estimate, sessionMode, sessionLength, finalizeQuantSession]);
+
   const handleExitAssessment = useCallback(() => {
     const returnRoute: AppRoute =
       activeBattery === 'spatial'
@@ -1212,20 +1489,25 @@ export default function App() {
           ? 'wm_intro'
           : activeBattery === 'speed'
             ? 'speed_intro'
-            : 'matrix_intro';
+            : activeBattery === 'quant'
+              ? 'quant_intro'
+              : 'matrix_intro';
     setIsActive(false);
     setPendingMatrixReview(null);
     setPendingSpatialReview(null);
     setPendingWmReview(null);
     setPendingSpeedReview(null);
+    setPendingQuantReview(null);
     setCurrentMatrixItem(null);
     setCurrentSpatialItem(null);
     setCurrentWmItem(null);
     setCurrentSpeedItem(null);
+    setCurrentQuantItem(null);
     setMatrixTrials([]);
     setSpatialTrials([]);
     setWmTrials([]);
     setSpeedTrials([]);
+    setQuantTrials([]);
     setLastIqDelta(null);
     setRoute(returnRoute);
   }, [activeBattery]);
@@ -1258,6 +1540,13 @@ export default function App() {
 
   const handleTopBarPrimaryAction = useCallback(() => {
     if (
+      route === 'quant_intro' ||
+      route === 'quant_assessment' ||
+      route === 'quant_results' ||
+      (isActive && activeBattery === 'quant')
+    ) {
+      startQuantSession();
+    } else if (
       route === 'speed_intro' ||
       route === 'speed_assessment' ||
       route === 'speed_results' ||
@@ -1289,13 +1578,15 @@ export default function App() {
     startSpatialSession,
     startWmSession,
     startSpeedSession,
+    startQuantSession,
   ]);
 
   const isInActiveAssessmentView =
     route === 'matrix_assessment' ||
     route === 'spatial_assessment' ||
     route === 'wm_assessment' ||
-    route === 'speed_assessment';
+    route === 'speed_assessment' ||
+    route === 'quant_assessment';
   const currentAdaptiveTimeoutMs = computeAdaptiveTimeoutMs(wmObservedRts);
 
   return (
@@ -1320,6 +1611,8 @@ export default function App() {
             onQuickStartWm={() => startWmSession(18, 'standard')}
             onSelectSpeed={() => setRoute('speed_intro')}
             onQuickStartSpeed={() => startSpeedSession(18, 'standard')}
+            onSelectQuant={() => setRoute('quant_intro')}
+            onQuickStartQuant={() => startQuantSession(18, 'standard')}
             onOpenMethodology={() => {
               setMethodologyTab('matrix');
               setRoute('methodology');
@@ -1561,6 +1854,62 @@ export default function App() {
           />
         )}
 
+        {route === 'quant_intro' && (
+          <QuantIntroView
+            selectedLength={selectedLength}
+            selectedMode={selectedMode}
+            selectedTaskFilter={quantTaskFilter}
+            hideTelemetry={hideTelemetry}
+            startingIq={startingIq}
+            targetSeIq={targetSeIq}
+            onChangeLength={setSelectedLength}
+            onChangeMode={setSelectedMode}
+            onChangeTaskFilter={setQuantTaskFilter}
+            onChangeHideTelemetry={setHideTelemetry}
+            onChangeStartingIq={setStartingIq}
+            onChangeTargetSeIq={setTargetSeIq}
+            onStart={() => startQuantSession()}
+            onOpenMethodology={() => {
+              setMethodologyTab('quant');
+              setRoute('methodology');
+            }}
+            onBackHome={() => setRoute('home')}
+          />
+        )}
+
+        {route === 'quant_assessment' && currentQuantItem && (
+          <QuantAssessmentView
+            mode={sessionMode}
+            hideTelemetry={sessionHideTelemetry}
+            lengthMode={sessionLength}
+            totalItems={typeof sessionLength === 'number' ? sessionLength : null}
+            targetSeIq={sessionTargetSeIq}
+            currentItemIndex={pendingQuantReview ? quantTrials.length - 1 : quantTrials.length}
+            currentItem={currentQuantItem}
+            estimate={estimate}
+            trials={quantTrials}
+            lastIqDelta={lastIqDelta}
+            pendingReviewTrial={pendingQuantReview}
+            onSubmitAnswer={handleSubmitQuantAnswer}
+            onAdvanceFromPractice={handleAdvanceQuantPractice}
+            onFinishEarly={handleFinishQuantEarly}
+            onExit={handleExitAssessment}
+          />
+        )}
+
+        {route === 'quant_results' && (
+          <QuantResultsView
+            mode={sessionMode}
+            totalPlannedItems={
+              typeof sessionLength === 'number' ? sessionLength : quantTrials.length
+            }
+            estimate={estimate}
+            trials={quantTrials}
+            onStartNewAssessment={() => startQuantSession()}
+            onOpenHistory={() => setRoute('history')}
+          />
+        )}
+
         {route === 'methodology' && (
           <MethodologyView
             initialTab={methodologyTab}
@@ -1568,6 +1917,7 @@ export default function App() {
             onStartSpatialAssessment={() => startSpatialSession()}
             onStartWmAssessment={() => startWmSession()}
             onStartSpeedAssessment={() => startSpeedSession()}
+            onStartQuantAssessment={() => startQuantSession()}
           />
         )}
 
@@ -1581,6 +1931,7 @@ export default function App() {
             onStartSpatialAssessment={() => startSpatialSession()}
             onStartWmAssessment={() => startWmSession()}
             onStartSpeedAssessment={() => startSpeedSession()}
+            onStartQuantAssessment={() => startQuantSession()}
           />
         )}
 
@@ -1595,7 +1946,9 @@ export default function App() {
                       ? 'wm_assessment'
                       : activeBattery === 'speed'
                         ? 'speed_assessment'
-                        : 'matrix_assessment'
+                        : activeBattery === 'quant'
+                          ? 'quant_assessment'
+                          : 'matrix_assessment'
                   : 'home'
               )
             }
@@ -1608,14 +1961,21 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white mt-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
           <span>
-            {__APP_NAME__} · Adaptive Fluid (Gf), Visual-Spatial (Gv), Working Memory (Gwm) &amp;
-            Cognitive Speed (Gs/Gt) Suite
+            {__APP_NAME__} · Adaptive Fluid (Gf), Visual-Spatial (Gv), Working Memory (Gwm),
+            Cognitive Speed (Gs/Gt) &amp; Quantitative (Gq) Suite
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <span>
-              Inspired by matRiks, SGMT, ICAR, EngleLab, OpenWMB, PEBL &amp; PsyToolkit · For
+              Inspired by matRiks, SGMT, ICAR, EngleLab, OpenWMB, PEBL, AGen &amp; ETS CDS · For
               research &amp; self-evaluation
             </span>
+            <button
+              type="button"
+              onClick={() => setRoute('history')}
+              className="text-slate-600 hover:text-slate-900 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+            >
+              History
+            </button>
             <button
               type="button"
               onClick={() => setRoute('privacy')}

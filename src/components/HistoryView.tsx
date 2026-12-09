@@ -2,12 +2,14 @@ import { Fragment, useRef, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronUp, Download, Trash2, Upload } from 'lucide-react';
 import {
   formatOrdinal,
+  QUANT_TASK_LABELS,
   SPATIAL_TASK_LABELS,
   SPEED_TASK_LABELS,
   WM_TASK_LABELS,
 } from '../engine/psychometrics';
 import type {
   AssessmentBattery,
+  QuantTaskType,
   RuleFamily,
   SavedSession,
   SpatialTaskType,
@@ -26,10 +28,11 @@ interface HistoryViewProps {
   onStartSpatialAssessment: () => void;
   onStartWmAssessment: () => void;
   onStartSpeedAssessment: () => void;
+  onStartQuantAssessment: () => void;
 }
 
 const DOMAIN_LABELS: Record<
-  RuleFamily | SpatialTaskType | WmTaskType | SpeedTaskType,
+  RuleFamily | SpatialTaskType | WmTaskType | SpeedTaskType | QuantTaskType,
   string
 > = {
   progression: 'Quantitative Progression',
@@ -49,6 +52,9 @@ const DOMAIN_LABELS: Record<
   visual_matching: `${SPEED_TASK_LABELS.visual_matching.label} (Gs)`,
   inspection_time: `${SPEED_TASK_LABELS.inspection_time.label} (Gt)`,
   choice_rt: `${SPEED_TASK_LABELS.choice_rt.label} (Gt)`,
+  number_series: `${QUANT_TASK_LABELS.number_series.label} (RG)`,
+  figure_weights: `${QUANT_TASK_LABELS.figure_weights.label} (RQ)`,
+  algebra_word: `${QUANT_TASK_LABELS.algebra_word.label} (RQ)`,
 };
 
 export function HistoryView({
@@ -60,6 +66,7 @@ export function HistoryView({
   onStartSpatialAssessment,
   onStartWmAssessment,
   onStartSpeedAssessment,
+  onStartQuantAssessment,
 }: HistoryViewProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [batteryFilter, setBatteryFilter] = useState<'all' | AssessmentBattery>('all');
@@ -138,6 +145,7 @@ export function HistoryView({
                 { id: 'spatial', label: 'Spatial (Gv)' },
                 { id: 'wm', label: 'Memory (Gwm)' },
                 { id: 'speed', label: 'Speed (Gs/Gt)' },
+                { id: 'quant', label: 'Quant (Gq)' },
               ] as const
             ).map((opt) => (
               <button
@@ -218,9 +226,9 @@ export function HistoryView({
               : 'No sessions match the selected battery filter'}
           </p>
           <p className="text-sm text-slate-600 max-w-md mx-auto">
-            Complete an adaptive Fluid Matrix (Gf), Visual-Spatial (Gv), Working Memory (Gwm), or
-            Cognitive Speed (Gs/Gt) assessment to record your calculated IQ score, confidence
-            interval, and accuracy log here.
+            Complete an adaptive Fluid Matrix (Gf), Visual-Spatial (Gv), Working Memory (Gwm),
+            Cognitive Speed (Gs/Gt), or Quantitative Reasoning (Gq) assessment to record your
+            calculated IQ score, confidence interval, and accuracy log here.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             <button
@@ -253,6 +261,14 @@ export function HistoryView({
               className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               Start Speed (Gs/Gt)
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onStartQuantAssessment}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              Start Quant (Gq)
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
@@ -290,7 +306,7 @@ export function HistoryView({
                   const isExpanded = expandedId === s.id;
 
                   const familyMap = new Map<
-                    RuleFamily | SpatialTaskType | WmTaskType | SpeedTaskType,
+                    RuleFamily | SpatialTaskType | WmTaskType | SpeedTaskType | QuantTaskType,
                     { correct: number; total: number }
                   >();
                   for (const t of s.trials) {
@@ -323,7 +339,9 @@ export function HistoryView({
                               ? 'Memory (Gwm)'
                               : battery === 'speed'
                                 ? 'Speed (Gs/Gt)'
-                                : 'MatriCat (Gf)'}
+                                : battery === 'quant'
+                                  ? 'Quant (Gq)'
+                                  : 'MatriCat (Gf)'}
                         </td>
                         <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
                           <span>{s.mode === 'practice' ? 'Practice' : 'Standard'}</span>
@@ -404,7 +422,9 @@ export function HistoryView({
                                       ? 'Working Memory Paradigm Breakdown'
                                       : battery === 'speed'
                                         ? 'Cognitive Speed Paradigm Breakdown'
-                                        : 'Rule Family Breakdown'}
+                                        : battery === 'quant'
+                                          ? 'Quantitative Reasoning Breakdown'
+                                          : 'Rule Family Breakdown'}
                                 </h3>
                                 {Array.from(familyMap.entries()).map(([family, stats]) => {
                                   const pct = Math.round((stats.correct / stats.total) * 100);

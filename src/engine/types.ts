@@ -115,7 +115,7 @@ export interface AbilityEstimate {
   classification: string;
 }
 
-export type AssessmentBattery = 'matrix' | 'spatial' | 'wm' | 'speed';
+export type AssessmentBattery = 'matrix' | 'spatial' | 'wm' | 'speed' | 'quant';
 
 export type AssessmentMode = 'standard' | 'practice';
 
@@ -564,6 +564,122 @@ export interface SpeedTrialRecord {
   percentileAfter: number;
 }
 
+// =========================================================================
+// Quantitative Reasoning (Gq — AIG Radicals/Incidentals) Types
+// =========================================================================
+
+export type QuantTaskType = 'number_series' | 'figure_weights' | 'algebra_word';
+
+export type QuantTaskFilter = 'all' | QuantTaskType;
+
+export type QuantSubfactor = 'RG' | 'RQ_weights' | 'RQ_algebra';
+
+// 1. Number Series & Numerical Sequences (numseq / ICAR paradigm)
+export interface NumberSeriesStimulus {
+  kind: 'number_series';
+  sequence: number[]; // visible prefix [s_0, ..., s_{k-1}]
+  patternFamily:
+    | 'linear'
+    | 'second_order_diff'
+    | 'alternating_ops'
+    | 'interleaved_dual'
+    | 'recurrent_fibonacci'
+    | 'power_polynomial'
+    | 'compound_recurrence';
+  operationCount: number; // Radical: 1 or 2
+  interleavingDepth: number; // Radical: 1 (single stream) or 2 (odd/even interleaved)
+  options: number[]; // 6 unique numeric options
+}
+
+// 2. Figure Weights / Quantitative Balance Scales (WAIS Figure Weights)
+export type WeightTokenShape =
+  | 'circle'
+  | 'square'
+  | 'triangle'
+  | 'diamond'
+  | 'hexagon'
+  | 'star';
+
+export type WeightTokenColor = 'ink' | 'cobalt' | 'teal' | 'amber';
+
+export interface WeightTokenDef {
+  id: number;
+  shape: WeightTokenShape;
+  color: WeightTokenColor;
+  label: string; // e.g. "Blue Circle", "Amber Triangle"
+  weight: number; // Ground-truth positive integer weight
+}
+
+export interface WeightPanItem {
+  tokenId: number;
+  count: number;
+}
+
+export interface BalanceScalePremise {
+  left: WeightPanItem[];
+  right: WeightPanItem[];
+}
+
+export interface FigureWeightsStimulus {
+  kind: 'figure_weights';
+  tokens: WeightTokenDef[]; // 2..4 distinct tokens with integer weights
+  premises: BalanceScalePremise[]; // 1..3 balanced premise scales
+  queryLeft: WeightPanItem[]; // left pan of the query scale ("LHS = ?")
+  deductiveSteps: number; // Radical: 1..3 elimination/substitution steps
+  options: WeightPanItem[][]; // 6 candidate right-hand pans (strictly unique total weight for key)
+}
+
+// 3. Formalized Algebra Word Problems (AGen / ETS CDS framework)
+export interface AlgebraWordStimulus {
+  kind: 'algebra_word';
+  domainLabel: string; // Incidental surface cover (e.g. "Transit Kinematics", "Laboratory Mixing")
+  problemText: string; // Story problem with integer Diophantine constants
+  questionText: string; // Specific quantity isolated
+  unit: string; // e.g. "km", "hours", "liters", "units", "$"
+  unitPosition: 'prefix' | 'suffix';
+  unknownCount: number; // Radical: 1..3 unknowns
+  equationSteps: number; // Radical: 1..3 partial equations
+  implicitRelations: number; // Radical: 0..2 relations implied by phrasing
+  equationsSummary: string[]; // Formal algebraic equations (shown in practice/results audit)
+  options: number[]; // 6 unique whole-number options
+}
+
+export type QuantStimulus =
+  | NumberSeriesStimulus
+  | FigureWeightsStimulus
+  | AlgebraWordStimulus;
+
+export interface QuantItem {
+  id: string;
+  seed: number;
+  tier: number; // 0..11
+  difficulty: number; // IRT b (-2.55 to +2.85)
+  discrimination: number; // IRT a
+  guessing: number; // IRT c (1/6 ≈ 0.1667 for 6 options)
+  taskType: QuantTaskType;
+  subfactor: QuantSubfactor;
+  prompt: string;
+  radicalsSummary: string; // Concise CDS Radical descriptor (e.g., "2 operations · Interleaved depth 2")
+  derivationSummary: string[]; // Step-by-step formal solution for Practice & Results audit
+  stimulus: QuantStimulus;
+  correctIndex: number; // 0..5
+  distractorTypes: string[]; // Algorithmic bug-model labels for each option
+}
+
+export interface QuantTrialRecord {
+  trialNumber: number;
+  item: QuantItem;
+  selectedIndex: number;
+  isCorrect: boolean;
+  responseTimeMs: number;
+  thetaBefore: number;
+  thetaAfter: number;
+  seAfter: number;
+  iqBefore: number;
+  iqAfter: number;
+  percentileAfter: number;
+}
+
 export interface SavedSession {
   id: string;
   completedAt: string;
@@ -579,7 +695,7 @@ export interface SavedSession {
     trialNumber: number;
     tier: number;
     difficulty: number;
-    ruleFamily: RuleFamily | SpatialTaskType | WmTaskType | SpeedTaskType;
+    ruleFamily: RuleFamily | SpatialTaskType | WmTaskType | SpeedTaskType | QuantTaskType;
     isCorrect: boolean;
     iqAfter: number;
     responseTimeMs: number;

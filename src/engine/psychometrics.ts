@@ -1,5 +1,7 @@
 import type {
   AbilityEstimate,
+  QuantTaskType,
+  QuantTrialRecord,
   RuleFamily,
   SpatialTaskType,
   SpatialTrialRecord,
@@ -565,6 +567,70 @@ export function summarizeSpeedProfile(trials: SpeedTrialRecord[]): SpeedProfileS
         accuracy: Math.round((g.correct / g.total) * 100),
         meanAccuracyPct: Math.round(g.accSum / g.total),
         medianMetricMs: computeMedian(g.latencies),
+        avgDifficulty: Number((g.diffSum / g.total).toFixed(2)),
+      };
+    });
+}
+
+export interface QuantProfileStat {
+  taskType: QuantTaskType;
+  label: string;
+  subfactorCode: string;
+  correct: number;
+  total: number;
+  accuracy: number;
+  avgDifficulty: number;
+}
+
+export const QUANT_TASK_LABELS: Record<
+  QuantTaskType,
+  { label: string; shortLabel: string; subfactorCode: string }
+> = {
+  number_series: {
+    label: 'Number Series & Sequences',
+    shortLabel: 'Number Series (RG)',
+    subfactorCode: 'RG',
+  },
+  figure_weights: {
+    label: 'Figure Weights (Balance Scales)',
+    shortLabel: 'Figure Weights (RQ)',
+    subfactorCode: 'RQ',
+  },
+  algebra_word: {
+    label: 'Formalized Algebra Problems (AGen)',
+    shortLabel: 'Algebra Reasoning (RQ)',
+    subfactorCode: 'RQ',
+  },
+};
+
+export function summarizeQuantProfile(trials: QuantTrialRecord[]): QuantProfileStat[] {
+  const groups = new Map<
+    QuantTaskType,
+    { correct: number; total: number; diffSum: number }
+  >();
+
+  for (const t of trials) {
+    const tt = t.item.taskType;
+    const entry = groups.get(tt) ?? { correct: 0, total: 0, diffSum: 0 };
+    entry.total += 1;
+    if (t.isCorrect) entry.correct += 1;
+    entry.diffSum += t.item.difficulty;
+    groups.set(tt, entry);
+  }
+
+  const order: QuantTaskType[] = ['number_series', 'figure_weights', 'algebra_word'];
+
+  return order
+    .filter((tt) => groups.has(tt))
+    .map((tt) => {
+      const g = groups.get(tt)!;
+      return {
+        taskType: tt,
+        label: QUANT_TASK_LABELS[tt].label,
+        subfactorCode: QUANT_TASK_LABELS[tt].subfactorCode,
+        correct: g.correct,
+        total: g.total,
+        accuracy: Math.round((g.correct / g.total) * 100),
         avgDifficulty: Number((g.diffSum / g.total).toFixed(2)),
       };
     });

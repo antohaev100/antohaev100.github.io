@@ -14,6 +14,9 @@ export type AppRoute =
   | 'speed_intro'
   | 'speed_assessment'
   | 'speed_results'
+  | 'quant_intro'
+  | 'quant_assessment'
+  | 'quant_results'
   | 'methodology'
   | 'history'
   | 'privacy';
@@ -67,6 +70,14 @@ export function TopBar({
         activeRoute === 'speed_results',
     },
     {
+      id: isAssessmentActive && activeBattery === 'quant' ? 'quant_assessment' : 'quant_intro',
+      label: 'Quant',
+      isActive:
+        activeRoute === 'quant_intro' ||
+        activeRoute === 'quant_assessment' ||
+        activeRoute === 'quant_results',
+    },
+    {
       id: 'methodology',
       label: 'Methodology',
       isActive: activeRoute === 'methodology',
@@ -76,6 +87,7 @@ export function TopBar({
       id: 'history',
       label: 'History',
       isActive: activeRoute === 'history',
+      desktopOnly: true,
     },
   ];
 
@@ -87,7 +99,9 @@ export function TopBar({
         ? 'Begin Memory'
         : activeRoute === 'speed_intro' || activeRoute === 'speed_results'
           ? 'Begin Speed'
-          : 'Begin Assessment';
+          : activeRoute === 'quant_intro' || activeRoute === 'quant_results'
+            ? 'Begin Quant'
+            : 'Begin Assessment';
   const ctaMobile = isAssessmentActive ? 'Restart' : 'Begin';
 
   return (

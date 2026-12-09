@@ -8,6 +8,7 @@ interface MethodologyViewProps {
   onStartSpatialAssessment: () => void;
   onStartWmAssessment: () => void;
   onStartSpeedAssessment: () => void;
+  onStartQuantAssessment: () => void;
 }
 
 const MATRIX_TIER_SPEC = [
@@ -167,12 +168,57 @@ const SPEED_REFERENCES = [
   },
 ];
 
+const QUANT_PIPELINES = [
+  {
+    code: 'RG · Number Series',
+    title: '01. Number Series & Numerical Sequences',
+    summary:
+      'Generates integer state sequences S = [s₀, s₁, …, sₖ] across 12 tiers using parameterized operator kernels: single-rule linear (sᵢ₊₁ = sᵢ + c), linear affine (2sᵢ ± c), 2nd-order increasing differences, alternating 2-operation streams, power polynomials (n² + c, n³ − n + c), interleaved dual-streams (odd/even indices), Fibonacci-type 2nd-order recurrences, and compound weighted recurrences. Non-triviality filters reject degenerate constant first-differences, and all 5 distractors are derived via algorithmic bug models (applying rule 1 instead of rule 2, sign flips, off-by-one step counts, or previous-delta carryovers).',
+  },
+  {
+    code: 'RQ · Figure Weights',
+    title: '02. Quantitative Balance Scales (Linear Systems AX = B)',
+    summary:
+      'Constructs algebraic systems of 2 to 4 distinct geometric token unknowns rendered on balanced vector beam scales (1–3 premise scales plus 1 query scale). Every generated system is verified via exact Gaussian-elimination rank analysis (rank = unknowns − 1) to guarantee a single unique relative solution weight, and distractors are filtered to ensure zero alternate options share the query pan weight.',
+  },
+  {
+    code: 'RQ · AGen / ETS CDS',
+    title: '03. Formalized Algebra Word Problems (Radicals vs. Incidentals)',
+    summary:
+      'Separates structural Radicals—number of unknowns (1–3), sequential equation steps (1–3), and implicit relational constraints (0–2)—from rotating real-world Incidentals (Studio Billing, Transit Kinematics, Workshop Production, Closing-Speed Kinematics, Cargo Fleet Loading, Parallel Work Rate, Three-Reservoir Conservation, Reagent Concentration Blending, and Harmonic Round-Trip Kinematics). Exact integer Diophantine parameterization guarantees clean whole-number answers paired with 5 structured algebraic bug-model lures.',
+  },
+];
+
+const QUANT_REFERENCES = [
+  {
+    name: 'AGen (Arendasy & Sommer)',
+    focus: 'Automatic Item Generation for Quantitative Reasoning',
+    details: 'Psychometric AIG framework formalizing radical complexity structures and incidental surface isomorphism for algebra and numerical reasoning.',
+  },
+  {
+    name: 'ICAR (International Cognitive Ability Resource)',
+    focus: 'Letter-Number Series & Arithmetic Reasoning',
+    details: 'Open-access validated cognitive item forms assessing inductive sequence rules (RG) and mathematical modeling (RQ).',
+  },
+  {
+    name: 'numseq / Algorithmic Sequence Generators (PsychoPy / OpenSesame)',
+    focus: 'Procedural Number Series Parameterization',
+    details: 'Open experimental sequence engines controlling operator count, interleaving periodicity, and working-memory carry load.',
+  },
+  {
+    name: 'ETS Math Item Generative Models (Bejar et al., CDS)',
+    focus: 'Cognitive Design Systems & Linear Balance Systems',
+    details: 'Foundational Embretson & Bejar Cognitive Design System modeling item difficulty (b) directly from structural radical parameters.',
+  },
+];
+
 export function MethodologyView({
   initialTab = 'matrix',
   onStartMatrixAssessment,
   onStartSpatialAssessment,
   onStartWmAssessment,
   onStartSpeedAssessment,
+  onStartQuantAssessment,
 }: MethodologyViewProps) {
   const [activeTab, setActiveTab] = useState<AssessmentBattery>(initialTab);
 
@@ -186,7 +232,7 @@ export function MethodologyView({
           Methodology &amp; Adaptive Scoring Model
         </h1>
         <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-3xl">
-          All four batteries synthesize novel items on demand from formal mathematical grammars
+          All five batteries synthesize novel items on demand from formal mathematical grammars
           rather than drawing from a static memorized bank, paired with real-time 3PL Computerized
           Adaptive Testing (CAT) calibrated from the 50th percentile (IQ 100).
         </p>
@@ -249,6 +295,19 @@ export function MethodologyView({
           >
             ChronoCat · Speed (Gs/Gt)
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'quant'}
+            onClick={() => setActiveTab('quant')}
+            className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              activeTab === 'quant'
+                ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            QuantiCat · Quant (Gq)
+          </button>
         </div>
       </header>
 
@@ -269,16 +328,18 @@ export function MethodologyView({
               ? 'c = 0.125 (8 options)'
               : activeTab === 'spatial'
                 ? 'c = 0.1667 (6 options)'
-                : activeTab === 'wm'
-                  ? 'c = 0.04–0.12 (serial recall / N-back)'
-                  : 'c = 0.05–0.12 (speed & staircase benchmarks)'}
+                : activeTab === 'quant'
+                  ? 'c = 0.1667 (6 bug-model options)'
+                  : activeTab === 'wm'
+                    ? 'c = 0.04–0.12 (serial recall / N-back)'
+                    : 'c = 0.05–0.12 (speed & staircase benchmarks)'}
           </span>
           :
         </p>
         <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 font-mono text-xs sm:text-sm text-slate-800 overflow-x-auto">
           {activeTab === 'matrix'
             ? 'P(correct | θ; a, b, c) = c + (1 − c) / (1 + exp(−a · (θ − b))),  c = 0.125 (or 0.01 in Builder Mode)'
-            : activeTab === 'spatial'
+            : activeTab === 'spatial' || activeTab === 'quant'
               ? 'P(correct | θ; a, b, c) = 0.1667 + 0.8333 / (1 + exp(−a · (θ − b)))'
               : activeTab === 'wm'
                 ? 'P(pass | θ; a, b, c) = c + (1 − c) / (1 + exp(−a · (θ − b))),  scored alongside PCU & AU metrics'
@@ -505,7 +566,7 @@ export function MethodologyView({
             </button>
           </div>
         </>
-      ) : (
+      ) : activeTab === 'speed' ? (
         <>
           <section className="space-y-4">
             <h2 className="text-lg font-semibold text-slate-900">
@@ -584,6 +645,90 @@ export function MethodologyView({
               className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
               Begin Cognitive Speed (Gs / Gt) Assessment
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <section className="space-y-3 bg-white border border-slate-200 rounded-xl p-5">
+            <h2 className="text-base font-semibold text-slate-900">
+              Cognitive Design Systems (CDS): Radicals vs. Incidentals
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Following Susan Embretson&apos;s{' '}
+              <span className="font-medium text-slate-800">Cognitive Design System</span> and Isaac
+              Bejar&apos;s Automatic Item Generation (AIG) framework, QuantiCat separates{' '}
+              <span className="font-medium text-slate-800">Radicals</span> (structural complexity
+              variables—number of unknowns, interleaved operator periods, matrix rank, and implicit
+              relational steps—that govern item difficulty <span className="font-mono">b</span>) from{' '}
+              <span className="font-medium text-slate-800">Incidentals</span> (surface cover domains,
+              token silhouettes, and units that refresh every trial without distorting psychometric
+              calibration).
+            </p>
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Procedural Generation Pipelines for Quantitative Reasoning (Gq)
+            </h2>
+            <div className="grid grid-cols-1 gap-4">
+              {QUANT_PIPELINES.map((pipe) => (
+                <div
+                  key={pipe.title}
+                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-sm sm:text-base font-semibold text-slate-900">
+                      {pipe.title}
+                    </h3>
+                    <span className="font-mono text-xs text-slate-500">
+                      {`Domain: ${pipe.code}`}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    {pipe.summary}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Open-Source Psychometric Foundations &amp; AIG Frameworks
+            </h2>
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 font-medium">
+                      <th className="py-2.5 px-4">Project / Framework</th>
+                      <th className="py-2.5 px-4">Focus Area</th>
+                      <th className="py-2.5 px-4">Psychometric Basis</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {QUANT_REFERENCES.map((ref) => (
+                      <tr key={ref.name}>
+                        <td className="py-2.5 px-4 font-semibold text-slate-900">{ref.name}</td>
+                        <td className="py-2.5 px-4 text-slate-700 whitespace-nowrap">{ref.focus}</td>
+                        <td className="py-2.5 px-4 text-slate-600">{ref.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <div className="pt-2 flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={onStartQuantAssessment}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            >
+              Begin Quantitative Reasoning (Gq) Assessment
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>

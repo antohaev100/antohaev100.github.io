@@ -1,16 +1,19 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, RefreshCw } from 'lucide-react';
 import { generateMatrixItem } from '../engine/matrixGenerator';
+import { generateQuantItem } from '../engine/quantGenerator';
 import { generateSpatialItem } from '../engine/spatialGenerator';
 import { generateSpeedItem } from '../engine/speedGenerator';
 import { generateWmItem } from '../engine/wmGenerator';
 import type {
+  QuantTaskType,
   SavedSession,
   SpatialTaskType,
   SpeedTaskType,
   WmTaskType,
 } from '../engine/types';
 import { MatrixCellSvg } from './MatrixCellSvg';
+import { QuantCalibrationPreview } from './QuantStimulusView';
 import { SpatialOptionPlate, SpatialStimulusPlate } from './SpatialStimulusSvg';
 import { SpeedCalibrationPreview } from './SpeedStimulusPreview';
 import { WmCalibrationPreview } from './WmStimulusPreview';
@@ -25,6 +28,8 @@ interface HomeViewProps {
   onQuickStartWm: () => void;
   onSelectSpeed: () => void;
   onQuickStartSpeed: () => void;
+  onSelectQuant: () => void;
+  onQuickStartQuant: () => void;
   onOpenMethodology: () => void;
   onOpenHistory: () => void;
 }
@@ -50,6 +55,12 @@ const SPEED_PREVIEW_CYCLE: { type: SpeedTaskType; label: string }[] = [
   { type: 'choice_rt', label: 'Choice RT (Gt)' },
 ];
 
+const QUANT_PREVIEW_CYCLE: { type: QuantTaskType; label: string }[] = [
+  { type: 'figure_weights', label: 'Figure Weights (RQ)' },
+  { type: 'number_series', label: 'Number Series (RG)' },
+  { type: 'algebra_word', label: 'AGen Algebra (RQ)' },
+];
+
 export function HomeView({
   recentSessions,
   onSelectMatrix,
@@ -60,6 +71,8 @@ export function HomeView({
   onQuickStartWm,
   onSelectSpeed,
   onQuickStartSpeed,
+  onSelectQuant,
+  onQuickStartQuant,
   onOpenMethodology,
   onOpenHistory,
 }: HomeViewProps) {
@@ -70,6 +83,8 @@ export function HomeView({
   const [wmSeed, setWmSeed] = useState(41893);
   const [speedPreviewIdx, setSpeedPreviewIdx] = useState(0);
   const [speedSeed, setSpeedSeed] = useState(64917);
+  const [quantPreviewIdx, setQuantPreviewIdx] = useState(0);
+  const [quantSeed, setQuantSeed] = useState(88319);
 
   const matrixSample = useMemo(() => generateMatrixItem(0.0, matrixSeed), [matrixSeed]);
   const activeSpatialPreview = SPATIAL_PREVIEW_CYCLE[spatialPreviewIdx];
@@ -87,6 +102,11 @@ export function HomeView({
     () => generateSpeedItem(0.0, speedSeed, activeSpeedPreview.type),
     [speedSeed, activeSpeedPreview.type]
   );
+  const activeQuantPreview = QUANT_PREVIEW_CYCLE[quantPreviewIdx];
+  const quantSample = useMemo(
+    () => generateQuantItem(0.0, quantSeed, activeQuantPreview.type),
+    [quantSeed, activeQuantPreview.type]
+  );
 
   const handleCycleSpatialPreview = () => {
     setSpatialPreviewIdx((prev) => (prev + 1) % SPATIAL_PREVIEW_CYCLE.length);
@@ -103,10 +123,16 @@ export function HomeView({
     setSpeedSeed((prev) => prev + 4813);
   };
 
+  const handleCycleQuantPreview = () => {
+    setQuantPreviewIdx((prev) => (prev + 1) % QUANT_PREVIEW_CYCLE.length);
+    setQuantSeed((prev) => prev + 5741);
+  };
+
   const matrixSessionsCount = recentSessions.filter((s) => (s.battery ?? 'matrix') === 'matrix').length;
   const spatialSessionsCount = recentSessions.filter((s) => s.battery === 'spatial').length;
   const wmSessionsCount = recentSessions.filter((s) => s.battery === 'wm').length;
   const speedSessionsCount = recentSessions.filter((s) => s.battery === 'speed').length;
+  const quantSessionsCount = recentSessions.filter((s) => s.battery === 'quant').length;
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-7">
@@ -128,13 +154,13 @@ export function HomeView({
         </div>
       </header>
 
-      {/* 2x2 Equal-Height CHC Battery Selection Grid */}
+      {/* Composed 2-over-3 CHC Battery Selection Grid */}
       <section
         aria-label="Available Cognitive Assessments"
-        className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch"
+        className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-5 items-stretch"
       >
         {/* CARD 1: MatriCat — Fluid Intelligence (Gf) */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <article className="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div>
               <p className="text-xs font-medium text-slate-500">
@@ -218,13 +244,13 @@ export function HomeView({
         </article>
 
         {/* CARD 2: SpatiaCat — Visual-Spatial Processing (Gv) */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <article className="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div>
               <p className="text-xs font-medium text-slate-500">
                 SpatiaCat <span aria-hidden="true">·</span> Visual-Spatial (Gv){' '}
                 <span aria-hidden="true">·</span>{' '}
-                <span className="text-amber-700 font-semibold">Work in progress</span>
+                <span className="text-amber-700 font-semibold whitespace-nowrap">Work in progress</span>
               </p>
               <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900 leading-snug">
                 Visual-Spatial (Gv) Assessment
@@ -305,13 +331,13 @@ export function HomeView({
         </article>
 
         {/* CARD 3: MemoCat — Working Memory Capacity (Gwm) */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <article className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div>
               <p className="text-xs font-medium text-slate-500">
                 MemoCat <span aria-hidden="true">·</span> Working Memory (Gwm){' '}
                 <span aria-hidden="true">·</span>{' '}
-                <span className="text-amber-700 font-semibold">Work in progress</span>
+                <span className="text-amber-700 font-semibold whitespace-nowrap">Work in progress</span>
               </p>
               <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900 leading-snug">
                 Working Memory (Gwm) Assessment
@@ -375,13 +401,13 @@ export function HomeView({
         </article>
 
         {/* CARD 4: ChronoCat — Cognitive Speed (Gs / Gt) */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <article className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div>
               <p className="text-xs font-medium text-slate-500">
-                ChronoCat <span aria-hidden="true">·</span> Cognitive Speed (Gs / Gt){' '}
+                ChronoCat <span aria-hidden="true">·</span> Speed (Gs/Gt){' '}
                 <span aria-hidden="true">·</span>{' '}
-                <span className="text-amber-700 font-semibold">Work in progress</span>
+                <span className="text-amber-700 font-semibold whitespace-nowrap">Work in progress</span>
               </p>
               <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900 leading-snug">
                 Cognitive Speed (Gs / Gt) Assessment
@@ -445,6 +471,80 @@ export function HomeView({
             </button>
           </div>
         </article>
+
+        {/* CARD 5: QuantiCat — Quantitative Reasoning (Gq) */}
+        <article className="md:col-span-2 lg:col-span-2 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div>
+              <p className="text-xs font-medium text-slate-500">
+                QuantiCat <span aria-hidden="true">·</span> Quantitative (Gq){' '}
+                <span aria-hidden="true">·</span>{' '}
+                <span className="text-amber-700 font-semibold whitespace-nowrap">Work in progress</span>
+              </p>
+              <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900 leading-snug">
+                Quantitative Reasoning (Gq) Assessment
+              </h2>
+            </div>
+
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Inspired by <strong className="font-semibold text-slate-800">AGen</strong>,{' '}
+              <strong className="font-semibold text-slate-800">ICAR</strong> &amp;{' '}
+              <strong className="font-semibold text-slate-800">ETS CDS</strong>: Number Series,
+              WAIS-style Figure Weights balance scales, and integer-Diophantine algebra problems.
+            </p>
+
+            {/* Live Cycling Procedural Gq Preview Surface */}
+            <div className="rounded-lg bg-slate-50 p-3">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-[11px] text-slate-500 truncate">
+                  <span className="font-semibold text-slate-700">{activeQuantPreview.label}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span className="font-mono tabular-nums">b=0.00</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCycleQuantPreview}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded px-1 py-0.5"
+                >
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  Cycle
+                </button>
+              </div>
+              <div className="h-[164px] flex items-center justify-center">
+                <QuantCalibrationPreview
+                  stimulus={quantSample.stimulus}
+                  correctIndex={quantSample.correctIndex}
+                />
+              </div>
+            </div>
+
+            <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono tabular-nums">
+              <span>12 Tiers</span>
+              <span aria-hidden="true">·</span>
+              <span>3 Gq AIG Pipelines</span>
+              <span aria-hidden="true">·</span>
+              <span>3PL IQ</span>
+            </div>
+          </div>
+
+          <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onSelectQuant}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            >
+              Open Quant (Gq)
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onQuickStartQuant}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-500 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+            >
+              Quick Start
+            </button>
+          </div>
+        </article>
       </section>
 
       {/* Full-Width 4-Column Unified Psychometric Specification Strip */}
@@ -459,10 +559,10 @@ export function HomeView({
         </div>
         <div>
           <p className="text-xs text-slate-500">CHC Factor Coverage</p>
-          <p className="mt-1 text-xl sm:text-2xl font-mono font-bold tabular-nums text-slate-900">
-            Gf · Gv · Gwm · Gs/Gt
+          <p className="mt-1 text-lg sm:text-xl font-mono font-bold tabular-nums text-slate-900">
+            Gf · Gv · Gwm · Gs/Gt · Gq
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">Fluid, Spatial, Memory &amp; Speed</p>
+          <p className="mt-0.5 text-xs text-slate-500">Fluid, Spatial, Memory, Speed &amp; Quant</p>
         </div>
         <div>
           <p className="text-xs text-slate-500">Real-Time Scoring</p>
@@ -479,9 +579,9 @@ export function HomeView({
               <button
                 type="button"
                 onClick={onOpenHistory}
-                className="text-blue-700 hover:text-blue-800 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                className="text-blue-700 hover:text-blue-800 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded text-left"
               >
-                {`${matrixSessionsCount} Gf · ${spatialSessionsCount} Gv · ${wmSessionsCount} Gwm · ${speedSessionsCount} Gs/Gt`}
+                {`${matrixSessionsCount} Gf · ${spatialSessionsCount} Gv · ${wmSessionsCount} Gwm · ${speedSessionsCount} Gs · ${quantSessionsCount} Gq`}
               </button>
             ) : (
               <button
