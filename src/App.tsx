@@ -61,6 +61,74 @@ import type {
 } from './engine/types';
 
 const STORAGE_KEY = 'matricat_history_v1';
+const ACTIVE_SESSION_KEY = 'matricat_active_session_v1';
+
+interface ActiveSessionSnapshot {
+  route: AppRoute;
+  activeBattery: AssessmentBattery;
+  sessionLength: AssessmentLength;
+  sessionMode: AssessmentMode;
+  sessionFormat: ResponseFormat;
+  sessionSpatialFilter: SpatialTaskFilter;
+  sessionWmFilter: WmTaskFilter;
+  sessionSpeedFilter: SpeedTaskFilter;
+  sessionQuantFilter: QuantTaskFilter;
+  sessionSeedBase: number;
+  sessionHideTelemetry: boolean;
+  sessionStartingTheta: number;
+  sessionTargetSeIq: number;
+  estimate: AbilityEstimate;
+  lastIqDelta: number | null;
+  currentMatrixItem: MatrixItem | null;
+  matrixTrials: TrialRecord[];
+  pendingMatrixReview: TrialRecord | null;
+  currentSpatialItem: SpatialItem | null;
+  spatialTrials: SpatialTrialRecord[];
+  pendingSpatialReview: SpatialTrialRecord | null;
+  currentWmItem: WmItem | null;
+  wmTrials: WmTrialRecord[];
+  wmObservedRts: number[];
+  pendingWmReview: WmTrialRecord | null;
+  currentSpeedItem: SpeedItem | null;
+  speedTrials: SpeedTrialRecord[];
+  pendingSpeedReview: SpeedTrialRecord | null;
+  currentQuantItem: QuantItem | null;
+  quantTrials: QuantTrialRecord[];
+  pendingQuantReview: QuantTrialRecord | null;
+}
+
+function loadActiveSession(): ActiveSessionSnapshot | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') return null;
+    const raw = window.localStorage.getItem(ACTIVE_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ActiveSessionSnapshot>;
+    if (!parsed || !parsed.activeBattery || !parsed.estimate) return null;
+    const hasCurrentItem =
+      (parsed.activeBattery === 'matrix' && Boolean(parsed.currentMatrixItem)) ||
+      (parsed.activeBattery === 'spatial' && Boolean(parsed.currentSpatialItem)) ||
+      (parsed.activeBattery === 'wm' && Boolean(parsed.currentWmItem)) ||
+      (parsed.activeBattery === 'speed' && Boolean(parsed.currentSpeedItem)) ||
+      (parsed.activeBattery === 'quant' && Boolean(parsed.currentQuantItem));
+    if (!hasCurrentItem) return null;
+    return parsed as ActiveSessionSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+function persistActiveSession(snapshot: ActiveSessionSnapshot | null): void {
+  try {
+    if (!snapshot) {
+      window.localStorage.removeItem(ACTIVE_SESSION_KEY);
+    } else {
+      window.localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(snapshot));
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode errors gracefully
+  }
+}
 
 function loadSavedSessions(): SavedSession[] {
   try {
@@ -107,8 +175,11 @@ function shouldCompleteSession(
 }
 
 export default function App() {
-  const [route, setRoute] = useState<AppRoute>('home');
-  const [activeBattery, setActiveBattery] = useState<AssessmentBattery>('matrix');
+  const [restored] = useState<ActiveSessionSnapshot | null>(() => loadActiveSession());
+  const [route, setRoute] = useState<AppRoute>(() => restored?.route ?? 'home');
+  const [activeBattery, setActiveBattery] = useState<AssessmentBattery>(
+    () => restored?.activeBattery ?? 'matrix'
+  );
   const [methodologyTab, setMethodologyTab] = useState<AssessmentBattery>('matrix');
   const [quizTopic, setQuizTopic] = useState<QuizTopic>('predictors');
 
@@ -126,49 +197,179 @@ export default function App() {
   const [displayRefreshHz, setDisplayRefreshHz] = useState<number>(60);
 
   // Active session shared psychometric state
-  const [isActive, setIsActive] = useState<boolean>(false);
-  const [sessionLength, setSessionLength] = useState<AssessmentLength>(18);
-  const [sessionMode, setSessionMode] = useState<AssessmentMode>('standard');
-  const [sessionFormat, setSessionFormat] = useState<ResponseFormat>('choices');
-  const [sessionSpatialFilter, setSessionSpatialFilter] = useState<SpatialTaskFilter>('all');
-  const [sessionWmFilter, setSessionWmFilter] = useState<WmTaskFilter>('all');
-  const [sessionSpeedFilter, setSessionSpeedFilter] = useState<SpeedTaskFilter>('all');
-  const [sessionQuantFilter, setSessionQuantFilter] = useState<QuantTaskFilter>('all');
-  const [sessionSeedBase, setSessionSeedBase] = useState<number>(1);
-  const [sessionHideTelemetry, setSessionHideTelemetry] = useState<boolean>(false);
-  const [sessionStartingTheta, setSessionStartingTheta] = useState<number>(0);
-  const [sessionTargetSeIq, setSessionTargetSeIq] = useState<number>(4);
-  const [estimate, setEstimate] = useState<AbilityEstimate>(() => createInitialEstimate());
-  const [lastIqDelta, setLastIqDelta] = useState<number | null>(null);
+  const [isActive, setIsActive] = useState<boolean>(() => Boolean(restored));
+  const [sessionLength, setSessionLength] = useState<AssessmentLength>(
+    () => restored?.sessionLength ?? 18
+  );
+  const [sessionMode, setSessionMode] = useState<AssessmentMode>(
+    () => restored?.sessionMode ?? 'standard'
+  );
+  const [sessionFormat, setSessionFormat] = useState<ResponseFormat>(
+    () => restored?.sessionFormat ?? 'choices'
+  );
+  const [sessionSpatialFilter, setSessionSpatialFilter] = useState<SpatialTaskFilter>(
+    () => restored?.sessionSpatialFilter ?? 'all'
+  );
+  const [sessionWmFilter, setSessionWmFilter] = useState<WmTaskFilter>(
+    () => restored?.sessionWmFilter ?? 'all'
+  );
+  const [sessionSpeedFilter, setSessionSpeedFilter] = useState<SpeedTaskFilter>(
+    () => restored?.sessionSpeedFilter ?? 'all'
+  );
+  const [sessionQuantFilter, setSessionQuantFilter] = useState<QuantTaskFilter>(
+    () => restored?.sessionQuantFilter ?? 'all'
+  );
+  const [sessionSeedBase, setSessionSeedBase] = useState<number>(
+    () => restored?.sessionSeedBase ?? 1
+  );
+  const [sessionHideTelemetry, setSessionHideTelemetry] = useState<boolean>(
+    () => restored?.sessionHideTelemetry ?? false
+  );
+  const [sessionStartingTheta, setSessionStartingTheta] = useState<number>(
+    () => restored?.sessionStartingTheta ?? 0
+  );
+  const [sessionTargetSeIq, setSessionTargetSeIq] = useState<number>(
+    () => restored?.sessionTargetSeIq ?? 4
+  );
+  const [estimate, setEstimate] = useState<AbilityEstimate>(
+    () => restored?.estimate ?? createInitialEstimate()
+  );
+  const [lastIqDelta, setLastIqDelta] = useState<number | null>(
+    () => restored?.lastIqDelta ?? null
+  );
 
   // Matrix (Gf) session items & trials
-  const [currentMatrixItem, setCurrentMatrixItem] = useState<MatrixItem | null>(null);
-  const [matrixTrials, setMatrixTrials] = useState<TrialRecord[]>([]);
-  const [pendingMatrixReview, setPendingMatrixReview] = useState<TrialRecord | null>(null);
+  const [currentMatrixItem, setCurrentMatrixItem] = useState<MatrixItem | null>(
+    () => restored?.currentMatrixItem ?? null
+  );
+  const [matrixTrials, setMatrixTrials] = useState<TrialRecord[]>(
+    () => restored?.matrixTrials ?? []
+  );
+  const [pendingMatrixReview, setPendingMatrixReview] = useState<TrialRecord | null>(
+    () => restored?.pendingMatrixReview ?? null
+  );
 
   // Visual-Spatial (Gv) session items & trials
-  const [currentSpatialItem, setCurrentSpatialItem] = useState<SpatialItem | null>(null);
-  const [spatialTrials, setSpatialTrials] = useState<SpatialTrialRecord[]>([]);
-  const [pendingSpatialReview, setPendingSpatialReview] = useState<SpatialTrialRecord | null>(null);
+  const [currentSpatialItem, setCurrentSpatialItem] = useState<SpatialItem | null>(
+    () => restored?.currentSpatialItem ?? null
+  );
+  const [spatialTrials, setSpatialTrials] = useState<SpatialTrialRecord[]>(
+    () => restored?.spatialTrials ?? []
+  );
+  const [pendingSpatialReview, setPendingSpatialReview] = useState<SpatialTrialRecord | null>(
+    () => restored?.pendingSpatialReview ?? null
+  );
 
   // Working Memory (Gwm) session items, trials & adaptive processing RTs
-  const [currentWmItem, setCurrentWmItem] = useState<WmItem | null>(null);
-  const [wmTrials, setWmTrials] = useState<WmTrialRecord[]>([]);
-  const [wmObservedRts, setWmObservedRts] = useState<number[]>([]);
-  const [pendingWmReview, setPendingWmReview] = useState<WmTrialRecord | null>(null);
+  const [currentWmItem, setCurrentWmItem] = useState<WmItem | null>(
+    () => restored?.currentWmItem ?? null
+  );
+  const [wmTrials, setWmTrials] = useState<WmTrialRecord[]>(() => restored?.wmTrials ?? []);
+  const [wmObservedRts, setWmObservedRts] = useState<number[]>(
+    () => restored?.wmObservedRts ?? []
+  );
+  const [pendingWmReview, setPendingWmReview] = useState<WmTrialRecord | null>(
+    () => restored?.pendingWmReview ?? null
+  );
 
   // Cognitive Speed (Gs/Gt) session items & trials
-  const [currentSpeedItem, setCurrentSpeedItem] = useState<SpeedItem | null>(null);
-  const [speedTrials, setSpeedTrials] = useState<SpeedTrialRecord[]>([]);
-  const [pendingSpeedReview, setPendingSpeedReview] = useState<SpeedTrialRecord | null>(null);
+  const [currentSpeedItem, setCurrentSpeedItem] = useState<SpeedItem | null>(
+    () => restored?.currentSpeedItem ?? null
+  );
+  const [speedTrials, setSpeedTrials] = useState<SpeedTrialRecord[]>(
+    () => restored?.speedTrials ?? []
+  );
+  const [pendingSpeedReview, setPendingSpeedReview] = useState<SpeedTrialRecord | null>(
+    () => restored?.pendingSpeedReview ?? null
+  );
 
   // Quantitative Reasoning (Gq) session items & trials
-  const [currentQuantItem, setCurrentQuantItem] = useState<QuantItem | null>(null);
-  const [quantTrials, setQuantTrials] = useState<QuantTrialRecord[]>([]);
-  const [pendingQuantReview, setPendingQuantReview] = useState<QuantTrialRecord | null>(null);
+  const [currentQuantItem, setCurrentQuantItem] = useState<QuantItem | null>(
+    () => restored?.currentQuantItem ?? null
+  );
+  const [quantTrials, setQuantTrials] = useState<QuantTrialRecord[]>(
+    () => restored?.quantTrials ?? []
+  );
+  const [pendingQuantReview, setPendingQuantReview] = useState<QuantTrialRecord | null>(
+    () => restored?.pendingQuantReview ?? null
+  );
 
   // Completed history across all five batteries
   const [history, setHistory] = useState<SavedSession[]>(() => loadSavedSessions());
+
+  // Persist in-progress assessment to localStorage so browser refreshes resume seamlessly
+  useEffect(() => {
+    if (!isActive) {
+      persistActiveSession(null);
+      return;
+    }
+    persistActiveSession({
+      route,
+      activeBattery,
+      sessionLength,
+      sessionMode,
+      sessionFormat,
+      sessionSpatialFilter,
+      sessionWmFilter,
+      sessionSpeedFilter,
+      sessionQuantFilter,
+      sessionSeedBase,
+      sessionHideTelemetry,
+      sessionStartingTheta,
+      sessionTargetSeIq,
+      estimate,
+      lastIqDelta,
+      currentMatrixItem,
+      matrixTrials,
+      pendingMatrixReview,
+      currentSpatialItem,
+      spatialTrials,
+      pendingSpatialReview,
+      currentWmItem,
+      wmTrials,
+      wmObservedRts,
+      pendingWmReview,
+      currentSpeedItem,
+      speedTrials,
+      pendingSpeedReview,
+      currentQuantItem,
+      quantTrials,
+      pendingQuantReview,
+    });
+  }, [
+    isActive,
+    route,
+    activeBattery,
+    sessionLength,
+    sessionMode,
+    sessionFormat,
+    sessionSpatialFilter,
+    sessionWmFilter,
+    sessionSpeedFilter,
+    sessionQuantFilter,
+    sessionSeedBase,
+    sessionHideTelemetry,
+    sessionStartingTheta,
+    sessionTargetSeIq,
+    estimate,
+    lastIqDelta,
+    currentMatrixItem,
+    matrixTrials,
+    pendingMatrixReview,
+    currentSpatialItem,
+    spatialTrials,
+    pendingSpatialReview,
+    currentWmItem,
+    wmTrials,
+    wmObservedRts,
+    pendingWmReview,
+    currentSpeedItem,
+    speedTrials,
+    pendingSpeedReview,
+    currentQuantItem,
+    quantTrials,
+    pendingQuantReview,
+  ]);
 
   // Always reset scroll position when navigating between views
   useEffect(() => {

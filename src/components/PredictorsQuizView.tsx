@@ -1194,6 +1194,16 @@ interface SingleQuizState {
   isComplete: boolean;
 }
 
+const QUIZ_STORAGE_KEY = 'matricat_quiz_progress_v1';
+
+interface QuizProgressSnapshot {
+  topic?: QuizTopic;
+  predictors?: SingleQuizState;
+  predictions?: SingleQuizState;
+  measurements?: SingleQuizState;
+  nonPredictions?: SingleQuizState;
+}
+
 function createInitialState(len: number): SingleQuizState {
   return {
     currentIndex: 0,
@@ -1203,30 +1213,73 @@ function createInitialState(len: number): SingleQuizState {
   };
 }
 
+function sanitizeQuizState(saved: SingleQuizState | undefined, len: number): SingleQuizState {
+  if (!saved || !Array.isArray(saved.answers) || saved.answers.length !== len) {
+    return createInitialState(len);
+  }
+  const currentIndex =
+    typeof saved.currentIndex === 'number' && saved.currentIndex >= 0 && saved.currentIndex < len
+      ? saved.currentIndex
+      : 0;
+  return {
+    currentIndex,
+    selectedOption: typeof saved.selectedOption === 'number' ? saved.selectedOption : null,
+    answers: saved.answers,
+    isComplete: Boolean(saved.isComplete),
+  };
+}
+
+function loadQuizProgress(): QuizProgressSnapshot | null {
+  try {
+    const raw = window.localStorage.getItem(QUIZ_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as QuizProgressSnapshot;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function PredictorsQuizView({
   initialTopic = 'predictors',
   onBackHome,
 }: PredictorsQuizViewProps) {
-  const [topic, setTopic] = useState<QuizTopic>(initialTopic);
+  const [savedProgress] = useState<QuizProgressSnapshot | null>(() => loadQuizProgress());
+  const [topic, setTopic] = useState<QuizTopic>(() => savedProgress?.topic ?? initialTopic);
   const [showReferenceTable, setShowReferenceTable] = useState(false);
 
   const [predictorsState, setPredictorsState] = useState<SingleQuizState>(() =>
-    createInitialState(PREDICTORS_QUESTIONS.length)
+    sanitizeQuizState(savedProgress?.predictors, PREDICTORS_QUESTIONS.length)
   );
   const [predictionsState, setPredictionsState] = useState<SingleQuizState>(() =>
-    createInitialState(PREDICTIONS_QUESTIONS.length)
+    sanitizeQuizState(savedProgress?.predictions, PREDICTIONS_QUESTIONS.length)
   );
 
   const [measurementsState, setMeasurementsState] = useState<SingleQuizState>(() =>
-    createInitialState(MEASUREMENTS_QUESTIONS.length)
+    sanitizeQuizState(savedProgress?.measurements, MEASUREMENTS_QUESTIONS.length)
   );
   const [nonPredictionsState, setNonPredictionsState] = useState<SingleQuizState>(() =>
-    createInitialState(NON_PREDICTIONS_QUESTIONS.length)
+    sanitizeQuizState(savedProgress?.nonPredictions, NON_PREDICTIONS_QUESTIONS.length)
   );
 
   useEffect(() => {
     setTopic(initialTopic);
   }, [initialTopic]);
+
+  useEffect(() => {
+    try {
+      const payload: QuizProgressSnapshot = {
+        topic,
+        predictors: predictorsState,
+        predictions: predictionsState,
+        measurements: measurementsState,
+        nonPredictions: nonPredictionsState,
+      };
+      window.localStorage.setItem(QUIZ_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }, [topic, predictorsState, predictionsState, measurementsState, nonPredictionsState]);
 
   const questions =
     topic === 'predictors'
