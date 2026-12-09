@@ -1864,6 +1864,14 @@ export function PredictorsQuizView({
           )}
         </section>
       )}
+
+      <p className="text-xs text-slate-500 leading-relaxed border-t border-slate-200 pt-4">
+        <strong className="font-semibold text-slate-700">Source Note:</strong> The correlation
+        ranges (<span className="font-mono">r</span>) and summaries in these educational quizzes were
+        synthesized with AI (Gemini 4 Hydrogen Medium) from general psychometrics and
+        behavioral-genetics literature for educational purposes. Exact effect sizes vary across
+        samples and studies—treat these as approximate guides rather than primary citations.
+      </p>
     </main>
   );
 }
