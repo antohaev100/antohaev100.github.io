@@ -5,6 +5,7 @@ import { HistoryView } from './components/HistoryView';
 import { HomeView } from './components/HomeView';
 import { IntroView } from './components/IntroView';
 import { MethodologyView } from './components/MethodologyView';
+import { PredictorsQuizView, type QuizTopic } from './components/PredictorsQuizView';
 import { PrivacyView } from './components/PrivacyView';
 import { QuantAssessmentView } from './components/QuantAssessmentView';
 import { QuantIntroView } from './components/QuantIntroView';
@@ -109,6 +110,7 @@ export default function App() {
   const [route, setRoute] = useState<AppRoute>('home');
   const [activeBattery, setActiveBattery] = useState<AssessmentBattery>('matrix');
   const [methodologyTab, setMethodologyTab] = useState<AssessmentBattery>('matrix');
+  const [quizTopic, setQuizTopic] = useState<QuizTopic>('predictors');
 
   // Shared configuration preferences
   const [selectedLength, setSelectedLength] = useState<AssessmentLength>(18);
@@ -1613,6 +1615,10 @@ export default function App() {
             onQuickStartSpeed={() => startSpeedSession(18, 'standard')}
             onSelectQuant={() => setRoute('quant_intro')}
             onQuickStartQuant={() => startQuantSession(18, 'standard')}
+            onOpenQuiz={(topic = 'predictors') => {
+              setQuizTopic(topic);
+              setRoute('quiz');
+            }}
             onOpenMethodology={() => {
               setMethodologyTab('matrix');
               setRoute('methodology');
@@ -1908,6 +1914,10 @@ export default function App() {
             onStartNewAssessment={() => startQuantSession()}
             onOpenHistory={() => setRoute('history')}
           />
+        )}
+
+        {route === 'quiz' && (
+          <PredictorsQuizView initialTopic={quizTopic} onBackHome={() => setRoute('home')} />
         )}
 
         {route === 'methodology' && (

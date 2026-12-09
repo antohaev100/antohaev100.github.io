@@ -17,6 +17,7 @@ export type AppRoute =
   | 'quant_intro'
   | 'quant_assessment'
   | 'quant_results'
+  | 'quiz'
   | 'methodology'
   | 'history'
   | 'privacy';
@@ -76,6 +77,12 @@ export function TopBar({
         activeRoute === 'quant_intro' ||
         activeRoute === 'quant_assessment' ||
         activeRoute === 'quant_results',
+    },
+    {
+      id: 'quiz',
+      label: 'IQ Quiz',
+      isActive: activeRoute === 'quiz',
+      desktopOnly: true,
     },
     {
       id: 'methodology',
